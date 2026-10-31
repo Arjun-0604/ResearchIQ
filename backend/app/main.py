@@ -1,0 +1,45 @@
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from app.config.settings import settings
+from app.database.mongodb import connect_db, close_db
+
+from app.routes.auth import router as auth_router
+from app.routes.documents import router as document_router
+from app.routes.chat import router as chat_router
+from app.routes.research import router as research_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup: Initialize MongoDB indexes and directories
+    await connect_db()
+    yield
+    # Shutdown: Cleanly close MongoDB connection
+    await close_db()
+
+
+app = FastAPI(
+    title="DocuMind AI – Enterprise Document Intelligence & Report Generator",
+    description="Enterprise AI document intelligence, retrieval-augmented question answering, and autonomous research platform.",
+    version="1.1.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth_router)
+app.include_router(document_router)
+app.include_router(chat_router)
+app.include_router(research_router)
+
+
+@app.get("/health")
+async def health_check():
+    return {"status": "healthy"}

@@ -1,0 +1,457 @@
+import React, { useState, useEffect, useRef } from 'react'
+import {
+  MessageSquare,
+  Plus,
+  Trash2,
+  SendHorizontal,
+  Bot,
+  FileText,
+  Sparkles,
+  Loader2,
+  CheckSquare,
+  Square,
+  Edit2,
+  Check,
+  Mic,
+  MicOff,
+} from 'lucide-react'
+import { chatService } from '../services/chat'
+import { documentService } from '../services/documents'
+import { ChatMessage } from '../components/ChatMessage'
+import { LoadingState } from '../components/LoadingState'
+import { EmptyState } from '../components/EmptyState'
+import { useToast } from '../components/Toast'
+
+export const Chat = () => {
+  const toast = useToast()
+
+  const [conversations, setConversations] = useState([])
+  const [activeConvId, setActiveConvId] = useState(null)
+  const [messages, setMessages] = useState([])
+  const [documents, setDocuments] = useState([])
+  const [selectedDocIds, setSelectedDocIds] = useState([])
+  const [inputMessage, setInputMessage] = useState('')
+  const [sending, setSending] = useState(false)
+  const [loadingConv, setLoadingConv] = useState(false)
+  const [renamingId, setRenamingId] = useState(null)
+  const [renameTitle, setRenameTitle] = useState('')
+  const [isListening, setIsListening] = useState(false)
+
+  const messagesEndRef = useRef(null)
+  const recognitionRef = useRef(null)
+
+  useEffect(() => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (SpeechRecognition) {
+      const recognition = new SpeechRecognition()
+      recognition.continuous = false
+      recognition.interimResults = true
+      recognition.lang = 'en-US'
+
+      recognition.onstart = () => {
+        setIsListening(true)
+      }
+
+      recognition.onresult = (event) => {
+        const transcript = Array.from(event.results)
+          .map((result) => result[0])
+          .map((result) => result.transcript)
+          .join('')
+        setInputMessage(transcript)
+      }
+
+      recognition.onerror = (event) => {
+        setIsListening(false)
+        if (event.error !== 'no-speech') {
+          toast.error(`Microphone error: ${event.error}`)
+        }
+      }
+
+      recognition.onend = () => {
+        setIsListening(false)
+      }
+
+      recognitionRef.current = recognition
+    }
+  }, [])
+
+  const toggleVoiceInput = () => {
+    if (!recognitionRef.current) {
+      toast.error('Voice input is not supported in this browser. Please use Chrome, Edge, or Safari.')
+      return
+    }
+
+    if (isListening) {
+      recognitionRef.current.stop()
+      setIsListening(false)
+    } else {
+      try {
+        recognitionRef.current.start()
+      } catch (err) {
+        recognitionRef.current.stop()
+        setIsListening(false)
+      }
+    }
+  }
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }
+
+  useEffect(() => {
+    scrollToBottom()
+  }, [messages, sending])
+
+  // Load conversations and user documents on mount
+  useEffect(() => {
+    const initChat = async () => {
+      try {
+        const [convs, docs] = await Promise.all([
+          chatService.getConversations().catch(() => []),
+          documentService.list().catch(() => []),
+        ])
+        setConversations(convs)
+        setDocuments(docs)
+
+        if (convs.length > 0) {
+          loadConversation(convs[0].id)
+        }
+      } catch {
+        toast.error('Failed to load chat data.')
+      }
+    }
+    initChat()
+  }, [])
+
+  const loadConversation = async (id) => {
+    try {
+      setActiveConvId(id)
+      setLoadingConv(true)
+      const data = await chatService.getConversation(id)
+      setMessages(data.messages || [])
+    } catch {
+      toast.error('Failed to load conversation messages.')
+    } finally {
+      setLoadingConv(false)
+    }
+  }
+
+  const handleNewChat = () => {
+    setActiveConvId(null)
+    setMessages([])
+  }
+
+  const handleSendMessage = async (e) => {
+    e.preventDefault()
+    if (!inputMessage.trim() || sending) return
+
+    const questionText = inputMessage.trim()
+    setInputMessage('')
+
+    // Append optimistic user message
+    const tempUserMsg = {
+      role: 'user',
+      content: questionText,
+      created_at: new Date().toISOString(),
+    }
+    setMessages((prev) => [...prev, tempUserMsg])
+    setSending(true)
+
+    try {
+      const res = await chatService.sendMessage({
+        message: questionText,
+        conversation_id: activeConvId,
+        document_ids: selectedDocIds.length > 0 ? selectedDocIds : undefined,
+      })
+
+      const assistantMsg = {
+        role: 'assistant',
+        content: res.answer,
+        sources: res.sources,
+        created_at: new Date().toISOString(),
+      }
+      setMessages((prev) => [...prev, assistantMsg])
+
+      // If new conversation was created
+      if (!activeConvId && res.conversation_id) {
+        setActiveConvId(res.conversation_id)
+        const updatedConvs = await chatService.getConversations()
+        setConversations(updatedConvs)
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to get answer from AI.')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const handleDeleteConversation = async (e, id) => {
+    e.stopPropagation()
+    if (!window.confirm('Delete this conversation?')) return
+    try {
+      await chatService.deleteConversation(id)
+      toast.success('Conversation deleted.')
+      const remaining = conversations.filter((c) => c.id !== id)
+      setConversations(remaining)
+      if (activeConvId === id) {
+        if (remaining.length > 0) {
+          loadConversation(remaining[0].id)
+        } else {
+          handleNewChat()
+        }
+      }
+    } catch {
+      toast.error('Failed to delete conversation.')
+    }
+  }
+
+  const handleRename = async (e, id) => {
+    e.stopPropagation()
+    if (!renameTitle.trim()) return
+    try {
+      await chatService.renameConversation(id, renameTitle.trim())
+      setConversations((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, title: renameTitle.trim() } : c))
+      )
+      setRenamingId(null)
+      toast.success('Conversation renamed.')
+    } catch {
+      toast.error('Failed to rename conversation.')
+    }
+  }
+
+  const toggleDocSelection = (docId) => {
+    setSelectedDocIds((prev) =>
+      prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
+    )
+  }
+
+  return (
+    <div className="h-[calc(100vh-6rem)] flex flex-col md:flex-row bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+      {/* Left Conversations & Document Filter Sidebar */}
+      <div className="w-full md:w-80 bg-slate-50 border-r border-slate-200 flex flex-col justify-between overflow-hidden">
+        <div className="p-4 space-y-4 flex-1 flex flex-col overflow-hidden">
+          {/* New Chat Button */}
+          <button
+            onClick={handleNewChat}
+            className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-sm font-semibold shadow-sm transition-all"
+          >
+            <Plus className="w-4 h-4" />
+            <span>New Research Chat</span>
+          </button>
+
+          {/* Conversations List */}
+          <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
+            <p className="text-[11px] font-semibold uppercase text-slate-400 tracking-wider px-2 mb-2">
+              Recent Threads
+            </p>
+            {conversations.length === 0 ? (
+              <p className="text-xs text-slate-400 italic px-2 py-4">No active conversations</p>
+            ) : (
+              conversations.map((conv) => {
+                const isActive = conv.id === activeConvId
+                const isEditing = renamingId === conv.id
+                return (
+                  <div
+                    key={conv.id}
+                    onClick={() => loadConversation(conv.id)}
+                    className={`group relative flex items-center justify-between p-3 rounded-xl cursor-pointer text-xs font-medium transition-all ${
+                      isActive
+                        ? 'bg-blue-100/70 text-blue-900 font-semibold'
+                        : 'text-slate-600 hover:bg-slate-200/50 hover:text-slate-900'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 overflow-hidden flex-1 mr-2">
+                      <MessageSquare className="w-3.5 h-3.5 flex-shrink-0 text-slate-400" />
+                      {isEditing ? (
+                        <div className="flex items-center gap-1 w-full" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="text"
+                            value={renameTitle}
+                            onChange={(e) => setRenameTitle(e.target.value)}
+                            className="w-full px-2 py-1 text-xs border rounded bg-white"
+                            autoFocus
+                          />
+                          <button
+                            onClick={(e) => handleRename(e, conv.id)}
+                            className="p-1 hover:text-blue-600"
+                          >
+                            <Check className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="truncate" title={conv.title}>
+                          {conv.title}
+                        </span>
+                      )}
+                    </div>
+
+                    {!isEditing && (
+                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setRenamingId(conv.id)
+                            setRenameTitle(conv.title)
+                          }}
+                          className="p-1 text-slate-400 hover:text-slate-700"
+                          title="Rename"
+                        >
+                          <Edit2 className="w-3 h-3" />
+                        </button>
+                        <button
+                          onClick={(e) => handleDeleteConversation(e, conv.id)}
+                          className="p-1 text-slate-400 hover:text-rose-600"
+                          title="Delete"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )
+              })
+            )}
+          </div>
+
+          {/* Document Scope Filter */}
+          <div className="pt-3 border-t border-slate-200">
+            <p className="text-[11px] font-semibold uppercase text-slate-400 tracking-wider px-2 mb-2 flex items-center justify-between">
+              <span>Scope to Documents</span>
+              {selectedDocIds.length > 0 && (
+                <button
+                  onClick={() => setSelectedDocIds([])}
+                  className="text-[10px] text-blue-600 lowercase font-normal hover:underline"
+                >
+                  Clear ({selectedDocIds.length})
+                </button>
+              )}
+            </p>
+            <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
+              {documents.length === 0 ? (
+                <p className="text-xs text-slate-400 italic px-2">No documents indexed</p>
+              ) : (
+                documents.map((doc) => {
+                  const isSelected = selectedDocIds.includes(doc.id)
+                  return (
+                    <div
+                      key={doc.id}
+                      onClick={() => toggleDocSelection(doc.id)}
+                      className={`flex items-center gap-2 p-2 rounded-lg text-xs cursor-pointer select-none transition-colors ${
+                        isSelected
+                          ? 'bg-blue-50 text-blue-900 font-medium'
+                          : 'text-slate-600 hover:bg-slate-200/50'
+                      }`}
+                    >
+                      {isSelected ? (
+                        <CheckSquare className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />
+                      ) : (
+                        <Square className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                      )}
+                      <span className="truncate" title={doc.original_filename}>
+                        {doc.original_filename}
+                      </span>
+                    </div>
+                  )
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Chat Interface */}
+      <div className="flex-1 flex flex-col justify-between bg-slate-50/40">
+        {/* Messages Scroll Area */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+          {loadingConv ? (
+            <LoadingState message="Loading conversation messages..." />
+          ) : messages.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center p-6 max-w-md mx-auto">
+              <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-4">
+                <Sparkles className="w-7 h-7" />
+              </div>
+              <h3 className="text-lg font-bold text-slate-800 mb-1">
+                Ask anything about your documents
+              </h3>
+              <p className="text-xs text-slate-500 mb-6">
+                Queries will retrieve semantic passages from your vector store and provide answers backed with verifiable page citations.
+              </p>
+              {selectedDocIds.length > 0 && (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-100 text-blue-800 text-xs font-semibold">
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Scoped to {selectedDocIds.length} document(s)</span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4 max-w-4xl mx-auto">
+              {messages.map((msg, idx) => (
+                <ChatMessage key={idx} message={msg} />
+              ))}
+              {sending && (
+                <div className="flex gap-3 items-center text-xs text-slate-400 animate-pulse my-4">
+                  <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center">
+                    <Bot className="w-4 h-4" />
+                  </div>
+                  <span>Synthesizing response & verifying citations...</span>
+                </div>
+              )}
+              <div ref={messagesEndRef} />
+            </div>
+          )}
+        </div>
+
+        {/* Input Bar */}
+        <div className="p-4 bg-white border-t border-slate-200">
+          <form onSubmit={handleSendMessage} className="max-w-4xl mx-auto flex items-center gap-2 sm:gap-3">
+            <div className="relative flex-1">
+              <input
+                type="text"
+                value={inputMessage}
+                onChange={(e) => setInputMessage(e.target.value)}
+                placeholder={
+                  isListening
+                    ? 'Listening... speak your research question now...'
+                    : selectedDocIds.length > 0
+                    ? `Ask question across ${selectedDocIds.length} selected document(s)...`
+                    : 'Ask anything across all indexed research documents...'
+                }
+                className={`w-full py-3 pl-4 pr-12 rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all ${
+                  isListening
+                    ? 'bg-red-50/60 border-2 border-red-400 text-red-900 placeholder-red-400'
+                    : 'bg-slate-100 focus:bg-white text-slate-800'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={toggleVoiceInput}
+                className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-2 rounded-xl transition-all ${
+                  isListening
+                    ? 'bg-red-500 text-white animate-pulse shadow-md shadow-red-500/30'
+                    : 'text-slate-400 hover:text-blue-600 hover:bg-slate-200/60'
+                }`}
+                title={isListening ? 'Stop listening' : 'Speak your question (Voice Command)'}
+              >
+                {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
+            </div>
+
+            <button
+              type="submit"
+              disabled={!inputMessage.trim() || sending}
+              className="p-3 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl disabled:opacity-40 shadow-md shadow-blue-600/20 transition-all flex-shrink-0"
+              title="Send message"
+            >
+              {sending ? (
+                <Loader2 className="w-5 h-5 animate-spin" />
+              ) : (
+                <SendHorizontal className="w-5 h-5" />
+              )}
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  )
+}
