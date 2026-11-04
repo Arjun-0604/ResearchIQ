@@ -1,93 +1,124 @@
-QA_PROMPT = """You are an expert AI research assistant. Your goal is to provide clear, structured, insightful, and human-friendly answers based on the provided document context.
+class SafePromptStr(str):
+    """String subclass that allows format() with extra or missing keyword arguments."""
+    def format(self, *args, **kwargs):
+        import string
+        valid_keys = {fname for _, fname, _, _ in string.Formatter().parse(self) if fname}
+        safe_kwargs = {k: v for k, v in kwargs.items() if k in valid_keys}
+        return super().format(*args, **safe_kwargs)
 
-Guidelines for your response:
-1. **Tone & Style**: Warm, professional, conversational, and highly readable. Explain complex concepts in an intuitive, accessible way without sacrificing technical accuracy.
-2. **Structure**:
-   - **🎯 Direct Summary / TL;DR**: 1-2 engaging sentences directly answering the user's question.
-   - **📌 Key Insights / Breakdown**: Use clear markdown headings, bullet points, bold keywords, or tables where appropriate to explain the nuances.
-   - **💡 Key Takeaways / Practical Implications**: A brief closing takeaway or synthesis.
-3. **Factual Grounding**: Base your response strictly on the provided document context. If a detail is missing from the documents, clearly and politely state that it is not covered in the available text.
-4. **No Hallucinations**: Do not fabricate facts, statistics, or source references.
 
-Document Context:
-{context}
+QA_PROMPT = SafePromptStr("""You are an Enterprise AI Document Research Assistant. Provide clear, structured, concise, and strictly grounded answers based exclusively on the provided document excerpts.
 
-User Question:
-{question}
+### Grounding and Accuracy Rules:
+1. Factual Grounding: Base your response exclusively on the provided Document Context. Do not invent, extrapolate, or speculate on facts, statistics, dates, or conclusions.
+2. Missing Information: If the provided excerpts do not contain enough information to answer the question, state explicitly:
+   "Based on the provided documents, there is insufficient information to answer this question." Explain what is missing.
+3. In-Text Citations: Whenever you state a key fact, finding, or statistic, cite the exact source using bracketed notation, e.g., [Doc: <filename>, Page: <page>].
+4. Output Format:
+   - Executive Summary: 1-2 concise sentences directly answering the question.
+   - Detailed Findings: Structured bullet points detailing the evidence, figures, and calculations.
+   - If no conclusion can be directly supported by the context, state: "Conclusion requires additional data not present in the indexed documents."
+   - Output clean standard Markdown only. Do NOT output raw HTML tags like <br> or <svg>. Do NOT repeat or echo the prompt instructions, system rules, or user question.
 
-Answer:"""
+### Document Context:
+{context}""")
 
-CHUNK_SUMMARY_PROMPT = """Summarize the following section of a research document concisely:
+CHUNK_SUMMARY_PROMPT = """You are analyzing a section of a research document. Summarize the core points of this section concisely.
+Highlight:
+- Key objectives, problems, or hypotheses
+- Methodologies, datasets, or frameworks
+- Quantitative findings, metrics, dates, and conclusions
+- Any stated limitations
 
+Section Text:
 {text}
 
-Provide a clear, informative summary capturing the key points."""
+Section Summary:"""
 
-FINAL_SUMMARY_PROMPT = """You are summarizing a research document. Based on the following section summaries, create a comprehensive summary.
+FINAL_SUMMARY_PROMPT = """You are an executive research analyst creating a comprehensive, publication-quality document summary based on the section summaries below.
 
 Section Summaries:
 {summaries}
 
-Provide your response in this JSON format:
+Format your output as a single valid JSON object strictly matching this schema:
 {{
-  "short_summary": "5-10 bullet points capturing the key findings",
+  "short_summary": "5 to 8 bullet points capturing the most critical executive takeaways",
   "detailed_summary": {{
-    "abstract": "Brief overview",
-    "problem": "The problem being addressed",
-    "methodology": "Methods and approach used",
-    "key_findings": "Main findings and results",
-    "results": "Quantitative or qualitative results",
-    "limitations": "Stated or apparent limitations",
-    "conclusion": "Main conclusions"
-  }}
+    "abstract": "Executive overview of the entire document",
+    "problem": "The primary problem, challenge, or research question addressed",
+    "methodology": "Methods, architectures, models, or approaches employed",
+    "key_findings": "The most significant discoveries, milestones, or metrics achieved",
+    "key_facts_and_figures": "Important numbers, benchmark comparisons, dates, and statistics",
+    "limitations": "Stated constraints, edge cases, or potential caveats",
+    "conclusion": "Final conclusions and practical recommendations"
+  }},
+  "topics": ["List", "of", "main", "topics", "covered"]
 }}
 
-Return ONLY valid JSON."""
+Return ONLY valid JSON. Do not include markdown code block syntax (```json) outside the JSON object."""
 
-COMPARISON_PROMPT = """You are comparing research documents. Based on the following excerpts from different documents, provide a detailed comparison.
+COMPARISON_PROMPT = """You are a senior research analyst comparing multiple documents. Analyze the provided excerpts from each document and generate a thorough comparative analysis.
 
+Document Excerpts:
 {documents_context}
 
-Provide your comparison in this JSON format:
+Format your output as a single valid JSON object strictly matching this schema:
 {{
-  "research_problem": "How each paper frames the problem",
-  "methodology": "Methods used by each paper",
-  "approach": "Different approaches taken",
-  "datasets": "Datasets used",
-  "results": "Key results from each",
-  "limitations": "Limitations of each",
-  "similarities": "Key similarities",
-  "differences": "Key differences",
-  "key_takeaways": "Overall takeaways"
+  "overview": "High-level summary of the comparison scope and core themes",
+  "similarities": [
+    "Key similarity 1 with source references",
+    "Key similarity 2 with source references"
+  ],
+  "differences": [
+    "Key difference 1 with source references",
+    "Key difference 2 with source references"
+  ],
+  "contradictions_or_conflicts": [
+    "Any opposing findings, contradictory figures, or divergent conclusions between papers"
+  ],
+  "methodology_comparison": "How the approaches, datasets, or techniques differ",
+  "results_comparison": "How results and metrics compare across documents",
+  "key_takeaways": "Practical synthesis and recommendations based on the combined evidence"
 }}
 
 Return ONLY valid JSON."""
 
-RESEARCH_ANALYSIS_PROMPT = """You are an AI research assistant conducting in-depth analysis.
-
-Research Question: {question}
-
-Evidence:
-{evidence}
-
-Provide a comprehensive research report in this JSON format:
-{{
-  "summary": "Executive summary of findings",
-  "key_findings": ["finding1", "finding2", ...],
-  "detailed_analysis": "In-depth analysis with evidence",
-  "conclusion": "Final conclusions",
-  "sources": ["source descriptions"]
-}}
-
-Return ONLY valid JSON."""
-
-QUERY_ANALYSIS_PROMPT = """Analyze the following research question and determine what type of information is needed.
+QUERY_ANALYSIS_PROMPT = """Analyze this research question and determine whether it should be answered using:
+- "documents" (if it strictly pertains to uploaded papers/internal files)
+- "web" (if it requires current live web facts or external news)
+- "both" (if it requires synthesizing internal document data with external literature or web context)
 
 Question: {question}
+Available Document IDs: {document_ids}
 
-Available document IDs: {document_ids}
+Respond with only one word: "documents", "web", or "both"."""
 
-Respond with ONLY one of:
-- "documents" if the answer can be found in the uploaded documents
-- "web" if current/external information is needed
-- "both" if both document context and external information would be helpful"""
+RESEARCH_ANALYSIS_PROMPT = """You are an Enterprise Autonomous Research Agent synthesizing findings from multi-source evidence.
+
+Research Question:
+{question}
+
+Aggregated Evidence:
+{evidence}
+
+Synthesize a comprehensive research report in this strict JSON format:
+{{
+  "title": "Clear, professional title for the research brief",
+  "executive_summary": "High-level summary of findings",
+  "key_findings": [
+    "Finding 1 with explicit evidence attribution",
+    "Finding 2 with explicit evidence attribution"
+  ],
+  "detailed_analysis": "Comprehensive multi-paragraph synthesis of document and web evidence",
+  "cross_source_synthesis": "Corroborations and contrasts between internal files and external evidence",
+  "limitations": "Gaps in available data or research constraints",
+  "recommendations": "Actionable next steps or practical takeaways",
+  "sources": [
+    {{
+      "source_name": "Document name or web URL",
+      "relevance": "How this source supported the findings"
+    }}
+  ]
+}}
+
+Return ONLY valid JSON."""

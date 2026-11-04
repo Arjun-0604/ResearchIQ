@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, UploadFile, File, Query
+from fastapi import APIRouter, Depends, UploadFile, File, Query, HTTPException
 from app.utils.dependencies import get_current_user
 from app.services import document_service
 from app.schemas.document import CompareRequest
 from app.ai import rag_chain
+from app.ai.rag_chain import DocumentSummaryError, LLMError
 from app.database.mongodb import get_database
 from app.utils.validation import validate_object_id
 
@@ -43,7 +44,13 @@ async def delete(document_id: str, user: dict = Depends(get_current_user)):
 async def summarize(document_id: str, user: dict = Depends(get_current_user)):
     doc_oid = validate_object_id(document_id, "document ID", status_code=404, error_detail="Document not found")
     await document_service.get_document(str(doc_oid), str(user["_id"]))
-    summary = await rag_chain.summarize_document(str(user["_id"]), str(doc_oid))
+    try:
+        summary = await rag_chain.summarize_document(str(user["_id"]), str(doc_oid))
+    except DocumentSummaryError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to generate summary: {str(exc)}")
+
     db = get_database()
     await db.documents.update_one(
         {"_id": doc_oid},
@@ -57,5 +64,10 @@ async def compare(request: CompareRequest, user: dict = Depends(get_current_user
     for doc_id in request.document_ids:
         doc_oid = validate_object_id(doc_id, "document ID", status_code=400, error_detail=f"Invalid document ID format: {doc_id}")
         await document_service.get_document(str(doc_oid), str(user["_id"]))
-    comparison = await rag_chain.compare_documents(str(user["_id"]), request.document_ids)
-    return comparison
+    try:
+        comparison = await rag_chain.compare_documents(str(user["_id"]), request.document_ids)
+        return comparison
+    except LLMError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to compare documents: {str(exc)}")

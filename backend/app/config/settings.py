@@ -1,5 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
+from typing import List, Union
 
 class Settings(BaseSettings):
     MONGO_URI: str = "mongodb://localhost:27017"
@@ -17,13 +17,22 @@ class Settings(BaseSettings):
     CHUNK_OVERLAP: int = 200
     MAX_FILE_SIZE: int = 20 * 1024 * 1024
     TAVILY_API_KEY: str = ""
-    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"
+    # Accept a list or a comma‑separated string for CORS origins
+    CORS_ORIGINS: Union[List[str], str] = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:3000,http://127.0.0.1:3000"
+    )
 
     @property
-    def cors_origins_list(self) -> list[str]:
+    def cors_origins_list(self) -> List[str]:
+        """Normalise ``CORS_ORIGINS`` to a list of strings.
+        The field may be a string (comma‑separated) or already a list.
+        """
         if isinstance(self.CORS_ORIGINS, str):
+            # Split on commas, strip whitespace, discard empties
             return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
-        return list(self.CORS_ORIGINS)
+        # Already a list – ensure all elements are strings and non‑empty
+        return [str(o).strip() for o in self.CORS_ORIGINS if str(o).strip()]
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 

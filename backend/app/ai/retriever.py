@@ -1,13 +1,21 @@
+import re
 import logging
+import warnings
+from typing import Optional
 from langchain_chroma import Chroma
+from langchain_core.documents import Document
 from app.config.settings import settings
 from app.ai.embeddings import get_embeddings
-from langchain_core.documents import Document
+
+warnings.filterwarnings("ignore", message=".*Relevance scores must be between 0 and 1.*")
 
 logger = logging.getLogger(__name__)
 
 
 def get_vectorstore(user_id: str) -> Chroma:
+    """
+    Returns a persistent Chroma vectorstore instance isolated for the given user.
+    """
     return Chroma(
         collection_name=f"user_{user_id}",
         persist_directory=settings.CHROMA_PERSIST_DIRECTORY,
@@ -16,11 +24,45 @@ def get_vectorstore(user_id: str) -> Chroma:
 
 
 def add_documents(user_id: str, chunks: list[Document], document_id: str):
+    """
+    Adds document chunks to the user's isolated Chroma vectorstore collection.
+    """
     vectorstore = get_vectorstore(user_id)
     vectorstore.add_documents(chunks)
 
 
-def search(user_id: str, query: str, k: int = 5, document_ids: list[str] | None = None) -> list[Document]:
+def _compute_lexical_overlap(query: str, text: str) -> float:
+    """
+    Computes normalized keyword/token overlap between user query and chunk text.
+    """
+    if not query or not text:
+        return 0.0
+    if not isinstance(text, str):
+        text = str(text)
+    if not isinstance(query, str):
+        query = str(query)
+    query_tokens = set(re.findall(r"\w+", query.lower()))
+    if not query_tokens:
+        return 0.0
+    text_tokens = set(re.findall(r"\w+", text.lower()))
+    return len(query_tokens & text_tokens) / len(query_tokens)
+
+
+def search(
+    user_id: str,
+    query: str,
+    k: int = 5,
+    document_ids: Optional[list[str]] = None,
+    score_threshold: float = 0.0
+) -> list[Document]:
+    """
+    Advanced semantic retrieval pipeline:
+    1. Filters by user collection and optional document_ids.
+    2. Retrieves candidate chunks using vector similarity.
+    3. Applies hybrid lexical re-ranking (dense semantic similarity + keyword overlap).
+    4. Deduplicates overlapping chunks.
+    5. Returns the top-k highest scoring chunks with relevance metadata.
+    """
     vectorstore = get_vectorstore(user_id)
     where_filter = None
     if document_ids:
@@ -29,7 +71,45 @@ def search(user_id: str, query: str, k: int = 5, document_ids: list[str] | None 
         else:
             where_filter = {"document_id": {"$in": document_ids}}
 
-    return vectorstore.similarity_search(query, k=k, filter=where_filter)
+    fetch_k = min(k * 3, 20)
+    try:
+        # Retrieve candidates with relevance scores
+        results_with_scores = vectorstore.similarity_search_with_relevance_scores(
+            query,
+            k=fetch_k,
+            filter=where_filter
+        )
+    except Exception as e:
+        logger.warning(f"similarity_search_with_relevance_scores failed, falling back to standard search: {e}")
+        docs = vectorstore.similarity_search(query, k=k, filter=where_filter)
+        return docs[:k]
+
+    scored_docs: list[tuple[Document, float]] = []
+    seen_contents = set()
+
+    for doc, dense_score in results_with_scores:
+        # Normalization guard
+        dense_score = max(0.0, min(1.0, float(dense_score)))
+
+        # Deduplicate identical or near-identical text
+        content_hash = doc.page_content.strip()[:100]
+        if content_hash in seen_contents:
+            continue
+        seen_contents.add(content_hash)
+
+        # Hybrid lexical score
+        lexical_score = _compute_lexical_overlap(query, doc.page_content)
+        # Weighted hybrid score: 70% dense semantic + 30% lexical keyword
+        hybrid_score = round(0.70 * dense_score + 0.30 * lexical_score, 4)
+
+        if hybrid_score >= score_threshold:
+            doc.metadata["relevance_score"] = hybrid_score
+            doc.metadata["dense_score"] = round(dense_score, 4)
+            scored_docs.append((doc, hybrid_score))
+
+    # Sort descending by hybrid score
+    scored_docs.sort(key=lambda x: x[1], reverse=True)
+    return [d[0] for d in scored_docs[:k]]
 
 
 def delete_document_vectors(user_id: str, document_id: str):
@@ -50,7 +130,6 @@ def delete_user_collection(user_id: str):
     """
     try:
         vectorstore = get_vectorstore(user_id)
-        # LangChain Chroma provides delete_collection()
         if hasattr(vectorstore, "delete_collection"):
             vectorstore.delete_collection()
         elif hasattr(vectorstore, "_client") and vectorstore._client is not None:

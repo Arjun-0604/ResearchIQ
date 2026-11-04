@@ -1,355 +1,404 @@
-# AI Research & Document Agent
+# 🔬 Enterprise AI Document Research Assistant
 
-An end-to-end intelligent document analysis and autonomous research platform. The system allows users to upload PDF documents, perform retrieval-augmented question answering (RAG) with source attribution, generate multi-document summaries, compare document contents, and execute agentic research workflows orchestrated by LangGraph.
+<div align="center">
 
----
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![LangGraph](https://img.shields.io/badge/LangGraph-0.2-FF6F00?logo=langchain&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-47A248?logo=mongodb&logoColor=white)
+![ChromaDB](https://img.shields.io/badge/ChromaDB-Vector_Store-FF6B35)
+![Tests](https://img.shields.io/badge/Tests-45%2F45_passing-brightgreen)
+![License](https://img.shields.io/badge/License-MIT-blue)
 
-## Project Overview
+**An end-to-end intelligent document analysis and autonomous research platform.**  
+Upload PDFs → Index semantically → Query with citations → Summarize → Research autonomously.
 
-The **AI Research & Document Agent** bridges dense multi-page document archives with real-time research assistance. Users can upload complex academic, technical, or business PDFs, interrogate them using semantic search, generate concise map-reduce summaries, compare differences across revisions, and dispatch an autonomous research agent that synthesizes evidence from both indexed documents and external web sources.
+[Features](#-features) · [Architecture](#-architecture) · [Quick Start](#-quick-start) · [API Reference](#-api-reference) · [Docker](#-docker-deployment) · [Tests](#-testing)
 
----
-
-## Features
-
-- **PDF Upload and Processing**: Automated text extraction, hierarchical chunking, and vector indexing for uploaded documents.
-- **RAG-Powered Q&A with Citations**: Semantic context retrieval matching queries against document segments with precise page and chunk citations.
-- **Document Summarization**: Map-reduce summarization pipeline capable of distilling lengthy documents without context window exhaustion.
-- **Document Comparison**: Cross-document comparative analysis identifying key themes, discrepancies, and structural differences.
-- **LangGraph Research Agent**: Multi-step autonomous research workflow utilizing conditional routing, query analysis, evidence verification, and synthesis.
-- **Conversation Memory**: Persistent multi-turn chat history linked to user sessions and specific document workspaces.
-- **Secure Authentication**: JWT-based stateless authentication with password hashing (bcrypt).
-- **Responsive Interface**: Clean, modern dashboard built with React, Vite, and Tailwind CSS.
+</div>
 
 ---
 
-## Architecture
+## ✨ Features
 
-The system uses a decoupled client-server architecture separating presentation, REST orchestration, persistent metadata storage, and high-performance vector search:
+| Feature | Description |
+|---|---|
+| 📄 **PDF Upload & OCR** | Automated text extraction with automatic OCR fallback for scanned documents |
+| 🔍 **Hybrid RAG Q&A** | 70% dense cosine + 30% lexical n-gram retrieval with deduplication and score thresholding |
+| 📝 **Citation Verification** | Evidence-based claim verification with confidence scores per sentence (supported / partially supported / unsupported) |
+| 🗺️ **Map-Reduce Summarization** | Batch summarization that handles documents far exceeding LLM context windows |
+| 🔬 **LangGraph Research Agent** | Multi-step autonomous research with conditional routing, web search (Tavily), evidence aggregation, and hallucination guards |
+| ⚡ **Real-Time SSE Streaming** | Token-by-token chat streaming and live research progress events via Server-Sent Events |
+| 📊 **Document Comparison** | Cross-document comparative analysis identifying themes, discrepancies, and structural differences |
+| 💬 **Conversation Memory** | Persistent multi-turn chat history linked to document workspaces |
+| 📥 **Multi-Format Export** | One-click export of research dossiers to publication-quality PDF, Word (DOCX), and Markdown |
+| 🔒 **Secure Authentication** | JWT (HS256) stateless auth with bcrypt password hashing and per-user data isolation |
+| 🐳 **Docker Ready** | Backend and frontend Dockerfiles with `docker-compose.yml` for one-command deployment |
+
+---
+
+## 🏗️ Architecture
 
 ```
-+-------------------------------------------------------------------+
-|                        React Frontend (Vite)                      |
-|             Responsive UI, Auth Context, Document Viewer          |
-+---------------------------------+---------------------------------+
-                                  |
-                           HTTP / REST API
-                                  |
-+---------------------------------v---------------------------------+
-|                        FastAPI Backend                            |
-|        Route Handlers | Auth & JWT | Document & Chat Services     |
-+-------------------+-----------------------------+-----------------+
-                    |                             |
-      Metadata & Conversations             Vectors & Embeddings
-                    |                             |
-+-------------------v-----------+   +-------------v-----------------+
-|            MongoDB            |   |           ChromaDB            |
-|   Users, Documents, Sessions  |   |    Document Chunks & Vectors  |
-+-------------------------------+   +-------------------------------+
+┌──────────────────────────────────────────────────────────────────────┐
+│                    React 18 + Vite SPA (Port 5173)                   │
+│  Pages: Auth | Dashboard | Documents | Chat | Research | Settings    │
+│  Features: SSE Token Stream | Citation Drawer | Research Progress    │
+└───────────────────────────┬──────────────────────────────────────────┘
+                            │  HTTP / REST  +  SSE
+                            ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│                    FastAPI Backend (Port 8000)                        │
+│  Routers: /api/auth  /api/documents  /api/chat  /api/research        │
+│  Middleware: CORS | JWT Auth | Request Validation                    │
+└──────────┬────────────────────────────────────────┬─────────────────┘
+           │                                        │
+    Metadata & Sessions                      Vectors & Embeddings
+           │                                        │
+┌──────────▼──────────┐              ┌──────────────▼──────────────────┐
+│   MongoDB Atlas      │              │      ChromaDB (Local Persist)   │
+│  users, documents,   │              │  Per-user collections           │
+│  conversations,      │              │  all-MiniLM-L6-v2 384-dim       │
+│  messages, research  │              │  Hybrid dense + lexical search  │
+└──────────────────────┘              └─────────────────────────────────┘
+           │                                        │
+           └──────────────────┬─────────────────────┘
+                              │
+                    ┌─────────▼──────────┐
+                    │    AI Subsystem     │
+                    │                    │
+                    │  • RAG Chain        │
+                    │  • Citation Engine  │
+                    │  • Summarizer       │
+                    │  • LangGraph Agent  │
+                    │  • OpenRouter LLM   │
+                    └────────────────────┘
 ```
 
-### Data & RAG Flow
-1. **Document Ingestion**: Uploaded PDF files are parsed via `PyPDFLoader`, normalized, and split into overlapping text chunks using `RecursiveCharacterTextSplitter`.
-2. **Vector Indexing**: Text chunks are embedded locally using HuggingFace Sentence Transformers (`all-MiniLM-L6-v2`) and stored in persistent ChromaDB collections.
-3. **Retrieval & Generation**: Queries are embedded into the same vector space, top-$k$ relevant chunks are retrieved, and a prompt containing the context is dispatched to the LLM (via OpenRouter API) to generate grounded responses with citations.
-
-### LangGraph Agent Flow
-The research workflow evaluates query scope, decides whether internal document retrieval or external web search is needed, aggregates evidence, validates accuracy, and produces structured research briefs.
-
----
-
-## Tech Stack
-
-### Frontend
-- **Framework**: React 18+ (SPA)
-- **Build Tool**: Vite
-- **Styling**: Tailwind CSS
-- **Routing**: React Router v6
-- **HTTP Client**: Axios
-- **Icons**: Lucide React
-
-### Backend & Orchestration
-- **Framework**: FastAPI (Python 3.11+)
-- **Server**: Uvicorn (ASGI)
-- **Agent Orchestration**: LangGraph
-- **LLM Framework**: LangChain
-- **Embeddings**: HuggingFace Sentence Transformers (`all-MiniLM-L6-v2`, local execution)
-- **LLM Provider**: OpenRouter API (`ChatOpenAI` interface, default `openai/gpt-4o-mini`)
-- **Web Search**: Tavily Search API (optional integration for agentic web queries)
-
-### Storage & Security
-- **Primary Database**: MongoDB (async operations via `Motor`)
-- **Vector Database**: ChromaDB (persistent local vector storage)
-- **Authentication**: JWT (JSON Web Tokens) with `python-jose` / `pyjwt`
-- **Password Hashing**: `passlib` with `bcrypt`
-
----
-
-## Folder Structure
+### RAG Pipeline
 
 ```
-ai-research-agent/
-├── backend/
-│   ├── app/
-│   │   ├── main.py
-│   │   ├── config/settings.py
-│   │   ├── database/mongodb.py
-│   │   ├── models/ (user.py, document.py, conversation.py)
-│   │   ├── schemas/ (auth.py, document.py, chat.py, research.py)
-│   │   ├── services/ (auth_service.py, document_service.py, research_service.py)
-│   │   ├── routes/ (auth.py, documents.py, chat.py, research.py)
-│   │   ├── ai/ (llm.py, embeddings.py, retriever.py, prompts.py, rag_chain.py, graph.py)
-│   │   └── utils/ (security.py, dependencies.py)
-│   ├── requirements.txt
-│   └── .env.example
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   ├── layouts/
-│   │   ├── services/
-│   │   └── context/
-│   ├── package.json
-│   └── .env.example
-└── README.md
+[PDF Upload]
+    │
+    ▼
+[PyPDFLoader / OCR Fallback]  ──► page-level text + metadata
+    │
+    ▼
+[RecursiveCharacterTextSplitter]  ──► 1000-char chunks, 200 overlap
+    │
+    ▼
+[HuggingFace all-MiniLM-L6-v2]  ──► 384-dim embeddings (local, no API cost)
+    │
+    ▼
+[ChromaDB per-user collection]  ──► indexed with doc_id + page metadata
+
+─────────────────────────────────────────────────────────────
+
+[User Query]
+    │
+    ▼
+[Hybrid Retrieval]  ──► 70% dense cosine + 30% lexical n-gram, top-k=6
+    │
+    ▼
+[Citation Verifier]  ──► claim-level evidence scoring
+    │
+    ▼
+[OpenRouter LLM]  ──► grounded answer with in-text citations
+    │
+    ▼
+[Response + verification]  ──► streamed token-by-token via SSE
 ```
 
----
+### LangGraph Research Workflow
 
-## Prerequisites
-
-Before setting up the project, ensure you have the following installed on your system:
-
-- **Python 3.11+**: [python.org](https://www.python.org/downloads/)
-- **Node.js 18+ & npm**: [nodejs.org](https://nodejs.org/)
-- **MongoDB Community Edition** running locally on port 27017, or a MongoDB Atlas connection string.
-- **OpenRouter API Key**: Obtainable from [openrouter.ai](https://openrouter.ai/).
-- *(Optional)* **Tavily API Key**: Obtainable from [tavily.com](https://tavily.com/) for external web research.
-
----
-
-## Environment Variables
-
-### Backend Configuration (`backend/.env`)
-
-Create a `.env` file inside the `backend/` directory based on `backend/.env.example`:
-
-```env
-MONGO_URI=mongodb://localhost:27017
-DATABASE_NAME=research_agent
-JWT_SECRET=change_this_to_a_random_secret_key
-LLM_API_KEY=your_openrouter_api_key
-LLM_MODEL=openai/gpt-4o-mini
-LLM_BASE_URL=https://openrouter.ai/api/v1
-CHROMA_PERSIST_DIRECTORY=./chroma_db
-UPLOAD_DIRECTORY=./uploads
-EMBEDDING_MODEL=all-MiniLM-L6-v2
-TAVILY_API_KEY=
 ```
-
-### Frontend Configuration (`frontend/.env`)
-
-Create a `.env` file inside the `frontend/` directory based on `frontend/.env.example`:
-
-```env
-VITE_API_URL=http://localhost:8000
+[analyze_query] → [route] ──┬──► [retrieve (ChromaDB)]
+                             └──► [web_research (Tavily)]
+                                         │
+                              [collect_evidence]
+                                         │
+                                    [generate]
+                                         │
+                                    [verify] ──► insufficient? → [route]
+                                         │
+                                   [finalize]
+                                         │
+                                       END
 ```
 
 ---
 
-## Setup (Windows)
+## 🚀 Quick Start
 
-### 1. MongoDB Setup
+### Prerequisites
 
-Ensure MongoDB is installed and the database service is running:
+| Requirement | Version | Link |
+|---|---|---|
+| Python | 3.12+ | [python.org](https://www.python.org/downloads/) |
+| Node.js + npm | 18+ | [nodejs.org](https://nodejs.org/) |
+| MongoDB Atlas | Free tier OK | [mongodb.com/atlas](https://www.mongodb.com/atlas) |
+| OpenRouter API Key | — | [openrouter.ai/keys](https://openrouter.ai/keys) |
+| Tavily API Key | Optional | [tavily.com](https://tavily.com/) |
+
+---
+
+### 1. Clone or Extract the Project
 
 ```powershell
-# Verify MongoDB service status or launch mongosh
-mongosh
+cd C:\Projects
+# If cloned from GitHub:
+git clone https://github.com/your-username/ai-research-document-agent.git
+cd ai-research-document-agent
 ```
+
+---
 
 ### 2. Backend Setup
 
 ```powershell
-# Navigate to the backend folder
 cd backend
 
-# Create and activate a virtual environment
-python -m venv .venv
-.venv\Scripts\activate
+# Create virtual environment
+python -m venv venv
+.\venv\Scripts\activate
 
 # Install dependencies
 pip install -r requirements.txt
 
-# Create environment configuration
+# Configure environment
 copy .env.example .env
-
-# Open and edit .env to configure your LLM_API_KEY and secrets
-# Start the FastAPI development server
-uvicorn app.main:app --reload
+# Edit backend\.env — set MONGO_URI, JWT_SECRET, LLM_API_KEY
+notepad .env
 ```
 
-The FastAPI backend will start at: `http://localhost:8000`
-Interactive Swagger documentation is available at: `http://localhost:8000/docs`
+**Required `.env` variables:**
+
+```env
+MONGO_URI=mongodb+srv://<user>:<pass>@cluster0.xxxxx.mongodb.net/research_agent
+DATABASE_NAME=research_agent
+JWT_SECRET=<generate with: python -c "import secrets; print(secrets.token_hex(32))">
+LLM_API_KEY=sk-or-v1-<your-openrouter-key>
+LLM_MODEL=meta-llama/llama-3.3-70b-instruct:free
+LLM_BASE_URL=https://openrouter.ai/api/v1
+CHROMA_PERSIST_DIRECTORY=./chroma_db
+UPLOAD_DIRECTORY=./uploads
+EMBEDDING_MODEL=all-MiniLM-L6-v2
+CHUNK_SIZE=1000
+CHUNK_OVERLAP=200
+MAX_FILE_SIZE=20971520
+TAVILY_API_KEY=
+CORS_ORIGINS=http://localhost:5173,http://localhost:5174,http://localhost:3000
+```
+
+**Start the backend:**
+
+```powershell
+# From backend/ directory with venv active
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Verify: `http://localhost:8000/health` → `{"status": "healthy"}`  
+Swagger docs: `http://localhost:8000/docs`
+
+---
 
 ### 3. Frontend Setup
 
-Open a separate terminal:
+Open a **second terminal**:
 
 ```powershell
-# Navigate to the frontend folder
 cd frontend
 
-# Install package dependencies
+# Install dependencies
 npm install
 
-# Create environment configuration
+# Configure API URL (default is correct for local dev)
 copy .env.example .env
 
-# Start the Vite development server
+# Start development server
 npm run dev
 ```
 
-The frontend application will start at: `http://localhost:5173`
+Open: **`http://localhost:5173`**
 
 ---
 
-## API Endpoints
+## 📡 API Reference
+
+> Full documentation: [`API_DOCUMENTATION.md`](API_DOCUMENTATION.md)
+
+### Authentication
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/auth/register` | Register a new user account |
-| `POST` | `/api/auth/login` | Authenticate user and return JWT access token |
-| `GET` | `/api/auth/me` | Retrieve profile information for the authenticated user |
-| `POST` | `/api/auth/logout` | Invalidate current session |
-| `POST` | `/api/documents/upload` | Upload and process a new PDF document |
-| `GET` | `/api/documents` | List all uploaded documents for the user |
-| `GET` | `/api/documents/:id` | Fetch metadata and status for a specific document |
-| `DELETE` | `/api/documents/:id` | Remove document file, metadata, and associated ChromaDB vectors |
-| `POST` | `/api/documents/:id/summarize` | Generate an abstractive summary of the document |
-| `POST` | `/api/documents/compare` | Run comparative analysis between two or more documents |
-| `POST` | `/api/chat` | Submit a chat query with conversation context and RAG retrieval |
-| `GET` | `/api/chat/conversations` | List conversation histories for the authenticated user |
-| `GET` | `/api/chat/conversations/:id` | Retrieve messages for a specific conversation session |
-| `DELETE` | `/api/chat/conversations/:id` | Delete a conversation session |
-| `POST` | `/api/research` | Initialize an agentic research task across documents/web |
-| `GET` | `/api/research` | List historical research tasks and statuses |
-| `GET` | `/api/research/:id` | Fetch results and synthesized report for a research task |
-| `GET` | `/health` | Application health check endpoint |
+| `POST` | `/api/auth/register` | Register a new user |
+| `POST` | `/api/auth/login` | Login → returns JWT token |
+| `GET` | `/api/auth/me` | Get current user profile |
+
+### Documents
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/documents/upload` | Upload and index a PDF |
+| `GET` | `/api/documents` | List user's documents |
+| `GET` | `/api/documents/{id}` | Get document metadata |
+| `DELETE` | `/api/documents/{id}` | Delete document + vectors |
+| `POST` | `/api/documents/{id}/summarize` | Generate map-reduce summary |
+| `POST` | `/api/documents/compare` | Cross-document comparison |
+
+### Chat (RAG Q&A)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/chat/` | Single-turn RAG query with citations |
+| `POST` | `/api/chat/stream` | **SSE** token-by-token streaming |
+| `GET` | `/api/chat/conversations` | List conversation sessions |
+| `GET` | `/api/chat/conversations/{id}` | Get conversation messages |
+| `DELETE` | `/api/chat/conversations/{id}` | Delete conversation |
+
+### Research Agent
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/research/` | Start LangGraph research task |
+| `GET` | `/api/research/` | List research tasks |
+| `GET` | `/api/research/{id}` | Get research results |
+| `GET` | `/api/research/{id}/events` | **SSE** live step-by-step progress |
+| `GET` | `/api/research/{id}/export` | **Export** dossier as PDF, DOCX, or Markdown |
+
+
+### System
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/health` | Health + DB connectivity check |
 
 ---
 
-## RAG Architecture
+## 🐳 Docker Deployment
 
-The Retrieval-Augmented Generation (RAG) pipeline handles both the offline ingestion stage and the online query stage:
-
+```powershell
+# From project root — builds and starts backend + frontend
+docker-compose up --build
 ```
-[Ingestion Pipeline]
-  [PDF File]
-       │
-       ▼
- [PyPDFLoader]  ──────────► Extracts text content with page-level metadata
-       │
-       ▼
- [RecursiveCharacterTextSplitter] ──► Chunks text (e.g., 1000 chars, 200 overlap)
-       │
-       ▼
- [HuggingFace Embeddings] ──────────► Encodes text chunks with all-MiniLM-L6-v2
-       │
-       ▼
-  [ChromaDB]    ──────────► Indexes vectors with document IDs & page metadata
 
------------------------------------------------------------------------------
+Services:
+- Backend: `http://localhost:8000`
+- Frontend: `http://localhost:80`
 
-[Query & Generation Pipeline]
-  [User Query]
-       │
-       ▼
- [Query Embedding] ───────► Encoded via same HuggingFace model
-       │
-       ▼
- [Similarity Search] ─────► ChromaDB retrieves top-k matching chunks
-       │
-       ▼
-[Context Injection] ─────► Combines query, conversation history, and cited chunks
-       │
-       ▼
-   [LLM Engine]  ────────► OpenRouter API (ChatOpenAI) processes structured prompt
-       │
-       ▼
- [Answer + Citations] ───► Grounded answer returned with page and section references
+> See [`docker-compose.yml`](docker-compose.yml) for volume and env configuration.
+
+---
+
+## 🧪 Testing
+
+```powershell
+cd backend
+.\venv\Scripts\pytest.exe -v
+```
+
+**Results: 45/45 passed**
+
+| Test Module | Tests | Coverage |
+|---|---|---|
+| `test_auth_flow` | 2 | Registration, login, JWT |
+| `test_auth_service` | 2 | Password hashing, token creation |
+| `test_citation_verifier` | 4 | Claim splitting, cosine similarity, classification |
+| `test_dependencies` | 5 | FastAPI dependency injection |
+| `test_document_pipeline` | 1 | OCR fallback for scanned PDFs |
+| `test_export_service` | 4 | Research report export to PDF, DOCX, and Markdown |
+| `test_main_lifespan` | 2 | App startup/shutdown, route registration |
+| `test_research_graph` | 5 | LangGraph compilation, routing, evidence, verify, finalize |
+| `test_retriever_cleanup` | 4 | ChromaDB collection deletion, error handling |
+| `test_retriever_hybrid` | 2 | Lexical overlap, hybrid ranking + deduplication |
+| `test_settings_cors` | 3 | CORS origin parsing |
+| `test_summarize_errors` | 5 | LLM error classification, HTTP status mapping |
+| `test_validation` | 6 | ObjectId validation, error codes |
+
+
+**Frontend build:**
+
+```powershell
+cd frontend
+npm run build
+# ✓ 1756 modules transformed — built in ~12s (0 errors)
 ```
 
 ---
 
-## LangGraph Research Workflow
+## 📚 Documentation
 
-Complex research tasks are orchestrated as a directed cyclic graph with state validation and conditional routing:
-
-```
-                     +-------------------+
-                     |   analyze_query   |
-                     +---------+---------+
-                               |
-                               v
-                       +-------+-------+
-                       |     route     |
-                       +-------+-------+
-                               |
-            +------------------+------------------+
-            |                                     |
-            v                                     v
-   +-----------------+                   +-----------------+
-   |    retrieve     |                   |  web_research   |
-   | (Vector Store)  |                   | (Tavily Engine) |
-   +--------+--------+                   +--------+--------+
-            |                                     |
-            +------------------+------------------+
-                               |
-                               v
-                    +----------+----------+
-                    |   collect_evidence  |
-                    +----------+----------+
-                               |
-                               v
-                    +----------+----------+
-                    |      generate       |
-                    +----------+----------+
-                               |
-                               v
-                    +----------+----------+
-                    |       verify        |
-                    +----------+----------+
-                               |
-                 [Sufficient & Grounded?]
-                       /               \
-                    Yes                 No (Refine Query)
-                     /                   \
-                    v                     v
-          +---------+---------+    +------+------+
-          |     finalize      |    |    route    |
-          +---------+---------+    +-------------+
-                    |
-                   END
-```
-
-### Graph Node Responsibilities
-1. **`analyze_query`**: Extracts core research intents, sub-questions, and domain constraints from the input prompt.
-2. **`route`**: Conditionally delegates execution to local document retrieval, external web research, or both based on information availability.
-3. **`retrieve` / `web_research`**: Fetches semantically matched document snippets from ChromaDB and relevant web evidence via Tavily.
-4. **`collect_evidence`**: Deduplicates, normalizes, and ranks collected passages by relevance.
-5. **`generate`**: Drafts a comprehensive synthesis report addressing each sub-question.
-6. **`verify`**: Evaluates hallucination markers, verifies source attribution, and checks whether all research criteria were satisfied. If gaps exist, loops back for additional evidence.
-7. **`finalize`**: Formats the final research dossier with executive summary, detailed findings, and reference citations.
+| Document | Description |
+|---|---|
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Full system diagrams, RAG pipeline, LangGraph state machine, citation verification math |
+| [`API_DOCUMENTATION.md`](API_DOCUMENTATION.md) | Complete REST and SSE API reference with schemas and event payloads |
+| [`SETUP_GUIDE.md`](SETUP_GUIDE.md) | Windows PowerShell step-by-step setup, `.env` template, troubleshooting |
+| [`PROJECT_PROGRESS.md`](PROJECT_PROGRESS.md) | Phase-by-phase build log and upgrade history |
 
 ---
 
-## Future Improvements
+## 🔐 Security Notes
 
-- **Cloud File Storage**: Transition from local disk storage (`./uploads`) to AWS S3, Google Cloud Storage, or MinIO.
-- **Real-Time Streaming**: Implement Server-Sent Events (SSE) or WebSockets for streaming LLM generation token-by-token.
-- **Embedded Document Viewer**: In-browser PDF rendering with direct highlighting of cited passages.
-- **Collaborative Workspaces**: Multi-user shared collections, annotation sharing, and role-based access controls.
-- **Export Formats**: One-click export of research dossiers to PDF, DOCX, and Markdown with embedded bibliography.
-- **Advanced Embeddings & Reranking**: Integration of domain-adapted embedding models and cross-encoder rerankers (e.g., Cohere or BGE Reranker).
-- **Rate Limiting & Cost Control**: Per-user token quotas and API rate limiting via Redis.
+- All secrets (`MONGO_URI`, `JWT_SECRET`, `LLM_API_KEY`) are loaded from `.env` which is excluded by `.gitignore`
+- `JWT_SECRET` should be at least 64 hex characters: `python -c "import secrets; print(secrets.token_hex(32))"`
+- Per-user ChromaDB collections ensure document isolation
+- BSON ObjectId validation on all routes prevents injection
+
+---
+
+## 🛠️ Tech Stack
+
+### Backend
+| Component | Technology |
+|---|---|
+| API Framework | FastAPI + Uvicorn (ASGI) |
+| Agent Orchestration | LangGraph 0.2 |
+| LLM Framework | LangChain |
+| Embeddings | HuggingFace `all-MiniLM-L6-v2` (local) |
+| LLM Provider | OpenRouter API (ChatOpenAI interface) |
+| Vector Store | ChromaDB (persistent local) |
+| Database | MongoDB Atlas (async via Motor) |
+| Auth | JWT HS256 + bcrypt |
+| PDF Parsing | PyPDFLoader + pytesseract OCR fallback |
+| Web Search | Tavily Search API (optional) |
+
+### Frontend
+| Component | Technology |
+|---|---|
+| Framework | React 18 |
+| Build Tool | Vite |
+| Styling | Tailwind CSS |
+| Routing | React Router v6 |
+| HTTP Client | Axios |
+| Streaming | Fetch API + SSE |
+| Icons | Lucide React |
+
+---
+
+## 🗺️ Roadmap
+
+- [x] Hybrid dense + lexical retrieval
+- [x] Evidence-based citation verification
+- [x] SSE token streaming
+- [x] LangGraph real-time progress events
+- [x] OCR fallback for scanned PDFs
+- [x] Docker deployment
+- [ ] Embedded PDF viewer with cited-passage highlighting
+- [ ] Collaborative multi-user workspaces with RBAC
+- [ ] Export research dossiers to PDF / DOCX
+- [ ] Cross-encoder reranking (Cohere / BGE Reranker)
+- [ ] Redis-backed rate limiting and token quotas
+- [ ] S3 / GCS cloud file storage
+
+---
+
+## 📄 License
+
+MIT License — see [LICENSE](LICENSE) for details.
+
+---
+
+<div align="center">
+Built with FastAPI · LangGraph · ChromaDB · React · OpenRouter
+</div>

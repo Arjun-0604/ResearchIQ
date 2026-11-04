@@ -1,10 +1,12 @@
 import os
 import asyncio
+import logging
 from uuid import uuid4
 from datetime import datetime, timezone
 from fastapi import UploadFile, HTTPException, status
 from bson import ObjectId
 from langchain_community.document_loaders import PyPDFLoader
+from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from app.config.settings import settings
@@ -12,6 +14,45 @@ from app.database.mongodb import get_database
 from app.models.document import document_response
 from app.ai import retriever
 from app.utils.validation import validate_object_id
+
+logger = logging.getLogger(__name__)
+
+
+def _extract_text_with_ocr_fallback(file_path: str) -> tuple[list[Document], bool]:
+    """
+    Attempts standard PDF text extraction via PyPDFLoader first.
+    If 0 or insufficient text is found (scanned PDF), attempts OCR fallback if pytesseract is available.
+    Returns (pages, is_ocr_used).
+    """
+    pages = []
+    try:
+        pages = PyPDFLoader(file_path).load()
+    except Exception as e:
+        logger.warning(f"PyPDFLoader failed on {file_path}: {e}")
+
+    total_text = sum(len(p.page_content.strip()) for p in pages) if pages else 0
+
+    if total_text >= 30:
+        return pages, False
+
+    # Scanned PDF detected: attempt OCR
+    logger.info(f"Scanned image PDF detected ({total_text} chars). Attempting OCR extraction.")
+    try:
+        import pytesseract
+        from pdf2image import convert_from_path
+        images = convert_from_path(file_path)
+        ocr_pages = []
+        for i, img in enumerate(images):
+            ocr_text = pytesseract.image_to_string(img)
+            if ocr_text.strip():
+                ocr_pages.append(Document(page_content=ocr_text, metadata={"page": i + 1, "source": file_path, "ocr": True}))
+
+        if ocr_pages:
+            return ocr_pages, True
+    except (ImportError, Exception) as e:
+        logger.info(f"OCR fallback unavailable: {e}")
+
+    return pages, False
 
 
 async def upload_document(file: UploadFile, user: dict) -> dict:
@@ -57,20 +98,50 @@ async def process_document(document_id: str, file_path: str, user_id: str):
         doc_oid = validate_object_id(document_id, "document ID", status.HTTP_400_BAD_REQUEST)
         await db.documents.update_one({"_id": doc_oid}, {"$set": {"status": "processing", "updated_at": datetime.now(timezone.utc)}})
 
-        loop = asyncio.get_event_loop()
-        pages = await loop.run_in_executor(None, lambda: PyPDFLoader(file_path).load())
+        pages, is_ocr = await asyncio.to_thread(lambda: _extract_text_with_ocr_fallback(file_path))
 
-        await db.documents.update_one({"_id": doc_oid}, {"$set": {"status": "chunking", "updated_at": datetime.now(timezone.utc)}})
+        total_text_length = sum(len(page.page_content.strip()) for page in pages) if pages else 0
+        if total_text_length == 0:
+            await db.documents.update_one(
+                {"_id": doc_oid},
+                {
+                    "$set": {
+                        "status": "failed",
+                        "error_message": "Document contains no extractable text (e.g., scanned image PDF). Please upload a text-based PDF or install Tesseract OCR on Windows.",
+                        "updated_at": datetime.now(timezone.utc),
+                    }
+                },
+            )
+            return
+
+        await db.documents.update_one({"_id": doc_oid}, {"$set": {"status": "chunking", "is_ocr": is_ocr, "updated_at": datetime.now(timezone.utc)}})
 
         splitter = RecursiveCharacterTextSplitter(chunk_size=settings.CHUNK_SIZE, chunk_overlap=settings.CHUNK_OVERLAP)
         chunks = splitter.split_documents(pages)
 
+        if not chunks:
+            await db.documents.update_one(
+                {"_id": doc_oid},
+                {
+                    "$set": {
+                        "status": "failed",
+                        "error_message": "Document contains no text chunks to index.",
+                        "updated_at": datetime.now(timezone.utc),
+                    }
+                },
+            )
+            return
+
         for i, chunk in enumerate(chunks):
+            raw_page = chunk.metadata.get("page", 0)
+            # PyPDFLoader uses 0-indexed pages (0 = page 1). Ensure 1-based page numbering for accurate citations.
+            page = (raw_page + 1) if (isinstance(raw_page, int) and not is_ocr) else (raw_page if isinstance(raw_page, int) and raw_page > 0 else 1)
             chunk.metadata.update({
                 "user_id": user_id,
                 "document_id": document_id,
-                "page": chunk.metadata.get("page", 0),
-                "chunk_index": i
+                "page": page,
+                "chunk_index": i,
+                "ocr": is_ocr
             })
 
         await db.documents.update_one({"_id": doc_oid}, {"$set": {"status": "embedding", "updated_at": datetime.now(timezone.utc)}})
@@ -79,13 +150,17 @@ async def process_document(document_id: str, file_path: str, user_id: str):
 
         await db.documents.update_one(
             {"_id": doc_oid},
-            {"$set": {"status": "ready", "page_count": len(pages), "updated_at": datetime.now(timezone.utc)}}
+            {"$set": {"status": "ready", "page_count": len(pages), "is_ocr": is_ocr, "updated_at": datetime.now(timezone.utc)}}
         )
 
-    except Exception:
+    except Exception as exc:
+        logger.error(f"process_document error: {exc}")
         try:
             if ObjectId.is_valid(document_id):
-                await db.documents.update_one({"_id": ObjectId(document_id)}, {"$set": {"status": "failed", "updated_at": datetime.now(timezone.utc)}})
+                await db.documents.update_one(
+                    {"_id": ObjectId(document_id)},
+                    {"$set": {"status": "failed", "error_message": str(exc), "updated_at": datetime.now(timezone.utc)}}
+                )
         except Exception:
             pass
 

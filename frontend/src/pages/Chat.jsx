@@ -148,41 +148,93 @@ export const Chat = () => {
     const questionText = inputMessage.trim()
     setInputMessage('')
 
-    // Append optimistic user message
+    // Append optimistic user message and placeholder assistant message for streaming
     const tempUserMsg = {
       role: 'user',
       content: questionText,
       created_at: new Date().toISOString(),
     }
-    setMessages((prev) => [...prev, tempUserMsg])
+    const tempAssistantMsg = {
+      role: 'assistant',
+      content: '',
+      sources: [],
+      verification: null,
+      created_at: new Date().toISOString(),
+    }
+
+    setMessages((prev) => [...prev, tempUserMsg, tempAssistantMsg])
     setSending(true)
 
-    try {
-      const res = await chatService.sendMessage({
+    chatService.sendMessageStream(
+      {
         message: questionText,
         conversation_id: activeConvId,
         document_ids: selectedDocIds.length > 0 ? selectedDocIds : undefined,
-      })
-
-      const assistantMsg = {
-        role: 'assistant',
-        content: res.answer,
-        sources: res.sources,
-        created_at: new Date().toISOString(),
+      },
+      (meta) => {
+        // Metadata event with sources and conversation_id
+        if (meta.conversation_id && !activeConvId) {
+          setActiveConvId(meta.conversation_id)
+          chatService.getConversations().then(setConversations).catch(() => {})
+        }
+        if (meta.sources) {
+          setMessages((prev) => {
+            if (prev.length === 0) return prev
+            const next = [...prev]
+            const lastIdx = next.length - 1
+            const last = next[lastIdx]
+            if (last && last.role === 'assistant') {
+              next[lastIdx] = { ...last, sources: meta.sources }
+            }
+            return next
+          })
+        }
+      },
+      (token) => {
+        // Token chunk streaming
+        setMessages((prev) => {
+          if (prev.length === 0) return prev
+          const next = [...prev]
+          const lastIdx = next.length - 1
+          const last = next[lastIdx]
+          if (last && last.role === 'assistant') {
+            next[lastIdx] = { ...last, content: (last.content || '') + token }
+          }
+          return next
+        })
+      },
+      (verification) => {
+        // Citation verification result
+        setMessages((prev) => {
+          if (prev.length === 0) return prev
+          const next = [...prev]
+          const lastIdx = next.length - 1
+          const last = next[lastIdx]
+          if (last && last.role === 'assistant') {
+            next[lastIdx] = { ...last, verification: verification }
+          }
+          return next
+        })
+      },
+      () => {
+        // Stream completed
+        setSending(false)
+      },
+      (err) => {
+        // Error event
+        toast.error(err.message || 'Failed to stream answer from AI.')
+        setMessages((prev) => {
+          const next = [...prev]
+          const last = next[next.length - 1]
+          if (last && last.role === 'assistant' && !last.content) {
+            // Remove empty placeholder if nothing was received
+            return next.slice(0, next.length - 1)
+          }
+          return next
+        })
+        setSending(false)
       }
-      setMessages((prev) => [...prev, assistantMsg])
-
-      // If new conversation was created
-      if (!activeConvId && res.conversation_id) {
-        setActiveConvId(res.conversation_id)
-        const updatedConvs = await chatService.getConversations()
-        setConversations(updatedConvs)
-      }
-    } catch (err) {
-      toast.error(err.response?.data?.detail || 'Failed to get answer from AI.')
-    } finally {
-      setSending(false)
-    }
+    )
   }
 
   const handleDeleteConversation = async (e, id) => {

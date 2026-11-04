@@ -12,7 +12,7 @@ export const SourceCard = ({ source }) => {
       </span>
       {source.page !== undefined && (
         <span className="px-1.5 py-0.5 rounded bg-white font-mono text-[10px] text-slate-500 border border-slate-200">
-          p. {source.page}
+          p. {Number(source.page) === 0 ? 1 : source.page}
         </span>
       )}
     </div>

@@ -50,22 +50,30 @@ class MockObjectId:
         return hash(self._str)
 
 
-class MockHTTPException(Exception):
-    def __init__(self, status_code: int, detail: str = None, headers: dict = None):
-        self.status_code = status_code
-        self.detail = detail
-        self.headers = headers or {}
-        super().__init__(f"HTTP {status_code}: {detail}")
+try:
+    from fastapi import HTTPException as _FastAPIHTTPException
+    MockHTTPException = _FastAPIHTTPException
+except ImportError:
+    class MockHTTPException(Exception):
+        def __init__(self, status_code: int, detail: str = None, headers: dict = None):
+            self.status_code = status_code
+            self.detail = detail
+            self.headers = headers or {}
+            super().__init__(f"HTTP {status_code}: {detail}")
 
 
-class MockStatus:
-    HTTP_200_OK = 200
-    HTTP_201_CREATED = 201
-    HTTP_400_BAD_REQUEST = 400
-    HTTP_401_UNAUTHORIZED = 401
-    HTTP_403_FORBIDDEN = 403
-    HTTP_404_NOT_FOUND = 404
-    HTTP_500_INTERNAL_SERVER_ERROR = 500
+try:
+    from fastapi import status as _FastAPIStatus
+    MockStatus = _FastAPIStatus
+except ImportError:
+    class MockStatus:
+        HTTP_200_OK = 200
+        HTTP_201_CREATED = 201
+        HTTP_400_BAD_REQUEST = 400
+        HTTP_401_UNAUTHORIZED = 401
+        HTTP_403_FORBIDDEN = 403
+        HTTP_404_NOT_FOUND = 404
+        HTTP_500_INTERNAL_SERVER_ERROR = 500
 
 
 def run_coro(coro):
@@ -117,7 +125,13 @@ def setup_mock_modules():
 
     if "pydantic" not in sys.modules:
         pydantic_mock = MagicMock()
-        pydantic_mock.BaseModel = object
+
+        class MockBaseModel:
+            def __init__(self, **data):
+                for k, v in data.items():
+                    setattr(self, k, v)
+
+        pydantic_mock.BaseModel = MockBaseModel
         pydantic_mock.EmailStr = str
         pydantic_mock.Field = lambda *a, **kw: None
         sys.modules["pydantic"] = pydantic_mock

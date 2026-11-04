@@ -12,6 +12,7 @@ import {
   ArrowRight,
   ListChecks,
   Quote,
+  Download,
 } from 'lucide-react'
 import { researchService } from '../services/research'
 import { documentService } from '../services/documents'
@@ -30,6 +31,20 @@ export const Research = () => {
   const [activeTask, setActiveTask] = useState(null)
   const [running, setRunning] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [exporting, setExporting] = useState(false)
+
+  const handleExport = async (format) => {
+    if (!activeTask?.id) return
+    try {
+      setExporting(true)
+      await researchService.downloadExport(activeTask.id, format)
+      toast.success(`Exported report as ${format.toUpperCase()}`)
+    } catch {
+      toast.error('Failed to export research report.')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   const steps = [
     'Understanding question & query analysis',
@@ -80,28 +95,47 @@ export const Research = () => {
       setCurrentStepIndex(0)
       setActiveTask(null)
 
-      // Step animation ticker
-      const stepInterval = setInterval(() => {
-        setCurrentStepIndex((prev) => {
-          if (prev < steps.length - 1) return prev + 1
-          return prev
-        })
-      }, 1500)
-
       const res = await researchService.start({
         question: question.trim(),
         document_ids: selectedDocIds,
         mode,
       })
 
-      clearInterval(stepInterval)
-      setCurrentStepIndex(steps.length - 1)
-      setActiveTask(res)
-      setTasks((prev) => [res, ...prev])
-      toast.success('Research synthesis completed!')
+      // Real-time backend-driven progress via SSE
+      researchService.listenEvents(
+        res.id,
+        (event) => {
+          if (event.step_index !== undefined) {
+            setCurrentStepIndex(Math.min(steps.length - 1, Math.max(0, event.step_index - 1)))
+          }
+          if (event.result) {
+            setActiveTask((prev) => ({ ...(prev || {}), ...event, result: event.result }))
+          }
+          if (event.status === 'failed' && event.error) {
+            toast.error(`Research failed: ${event.error}`)
+            setRunning(false)
+          }
+        },
+        async () => {
+          try {
+            const finalTask = await researchService.get(res.id)
+            setActiveTask(finalTask)
+            setTasks((prev) => [finalTask, ...prev.filter((t) => t.id !== res.id)])
+            setCurrentStepIndex(steps.length - 1)
+            toast.success('Research synthesis completed!')
+          } catch {
+            // ignore
+          } finally {
+            setRunning(false)
+          }
+        },
+        (err) => {
+          toast.error(err.message || 'Disconnected from research event stream.')
+          setRunning(false)
+        }
+      )
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Research task failed.')
-    } finally {
+      toast.error(err.response?.data?.detail || 'Failed to start research task.')
       setRunning(false)
     }
   }
@@ -283,23 +317,55 @@ export const Research = () => {
         <div className="lg:col-span-2 space-y-6">
           {activeTask ? (
             <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-6">
-              <div className="border-b border-slate-100 pb-4">
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 uppercase tracking-wider">
-                  Report
-                </span>
-                <h2 className="text-xl font-bold text-slate-900 mt-2">{activeTask.question}</h2>
-                <p className="text-xs text-slate-400 mt-1">
-                  Completed on {new Date(activeTask.created_at).toLocaleString()}
-                </p>
+              <div className="border-b border-slate-100 pb-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                <div>
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 uppercase tracking-wider">
+                    Report Dossier
+                  </span>
+                  <h2 className="text-xl font-bold text-slate-900 mt-2">{activeTask.question}</h2>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Completed on {new Date(activeTask.created_at).toLocaleString()}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    onClick={() => handleExport('pdf')}
+                    disabled={exporting}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition-all"
+                    title="Export as PDF Document"
+                  >
+                    <Download className="w-3.5 h-3.5 text-rose-600" />
+                    <span>PDF</span>
+                  </button>
+                  <button
+                    onClick={() => handleExport('docx')}
+                    disabled={exporting}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition-all"
+                    title="Export as Word Document"
+                  >
+                    <Download className="w-3.5 h-3.5 text-blue-600" />
+                    <span>DOCX</span>
+                  </button>
+                  <button
+                    onClick={() => handleExport('md')}
+                    disabled={exporting}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition-all"
+                    title="Export as Markdown"
+                  >
+                    <Download className="w-3.5 h-3.5 text-slate-600" />
+                    <span>Markdown</span>
+                  </button>
+                </div>
               </div>
 
               {/* Summary */}
-              {result.summary && (
+              {(result.executive_summary || result.summary) && (
                 <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200">
                   <h3 className="text-xs font-semibold uppercase text-indigo-600 tracking-wider mb-2">
                     Executive Summary
                   </h3>
-                  <p className="text-slate-800 text-sm leading-relaxed">{result.summary}</p>
+                  <p className="text-slate-800 text-sm leading-relaxed">{result.executive_summary || result.summary}</p>
                 </div>
               )}
 

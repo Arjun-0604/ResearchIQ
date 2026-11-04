@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config.settings import settings
-from app.database.mongodb import connect_db, close_db
+from app.database.mongodb import connect_db, close_db, is_database_connected
 
 from app.routes.auth import router as auth_router
 from app.routes.documents import router as document_router
@@ -12,7 +12,7 @@ from app.routes.research import router as research_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Initialize MongoDB indexes and directories
+    # Startup: Initialize MongoDB connection and verify reachability
     await connect_db()
     yield
     # Shutdown: Cleanly close MongoDB connection
@@ -42,4 +42,8 @@ app.include_router(research_router)
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy"}
+    db_ok = is_database_connected()
+    return {
+        "status": "healthy" if db_ok else "degraded",
+        "database": "connected" if db_ok else "disconnected",
+    }

@@ -47,8 +47,9 @@ export const DocumentDetail = () => {
       const res = await documentService.summarize(id)
       toast.success('Hierarchical summary generated!')
       setDocument((prev) => ({ ...prev, summary: res }))
-    } catch {
-      toast.error('Failed to summarize document.')
+    } catch (err) {
+      const msg = err.response?.data?.detail || 'Failed to summarize document.'
+      toast.error(msg)
     } finally {
       setSummarizing(false)
     }

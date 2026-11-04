@@ -1,26 +1,42 @@
-from fastapi import Depends, HTTPException, status
+"""Utility functions for FastAPI authentication.
+This module provides ``get_current_user`` that integrates with FastAPI's
+dependency injection system via ``fastapi.Depends``. The implementation works
+both with the real FastAPI package (production) and with the mock FastAPI
+module used in the test suite (see ``backend/tests/mock_env.py``).
+"""
+
+
+import fastapi
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+
 from app.utils.security import decode_token
 from app.database.mongodb import get_database
 from app.utils.validation import validate_object_id
 
-# HTTPBearer security scheme integration for OpenAPI / Swagger UI Authorize button
+# Security scheme for bearer token validation (used via FastAPI Depends).
 security_scheme = HTTPBearer(auto_error=False)
 
-
 async def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(security_scheme),
+    credentials: HTTPAuthorizationCredentials | None = fastapi.Depends(security_scheme),
 ) -> dict:
-    if credentials is None or not credentials.credentials:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+    """Return the authenticated user dict or raise an appropriate HTTP error.
+
+    When called from a FastAPI route, ``credentials`` is provided by the
+    ``HTTPBearer`` dependency. In unit tests, a mock credentials object is
+    passed directly, bypassing the ``Depends`` mechanism.
+    """
+    # Missing credentials or empty token
+    if credentials is None or not getattr(credentials, "credentials", None):
+        raise fastapi.HTTPException(
+            status_code=fastapi.status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    if credentials.scheme.lower() != "bearer":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+    # Invalid authentication scheme
+    if getattr(credentials, "scheme", "").lower() != "bearer":
+        raise fastapi.HTTPException(
+            status_code=fastapi.status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication scheme",
             headers={"WWW-Authenticate": "Bearer"},
         )
@@ -32,7 +48,7 @@ async def get_current_user(
     user_oid = validate_object_id(
         user_id,
         field_name="user ID",
-        status_code=status.HTTP_401_UNAUTHORIZED,
+        status_code=fastapi.status.HTTP_401_UNAUTHORIZED,
         error_detail="Invalid token payload",
     )
 
@@ -40,8 +56,8 @@ async def get_current_user(
     user = await db.users.find_one({"_id": user_oid})
 
     if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+        raise fastapi.HTTPException(
+            status_code=fastapi.status.HTTP_401_UNAUTHORIZED,
             detail="User not found",
             headers={"WWW-Authenticate": "Bearer"},
         )

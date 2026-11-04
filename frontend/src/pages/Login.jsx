@@ -29,7 +29,15 @@ export const Login = () => {
       toast.success('Successfully logged in!')
       navigate('/dashboard')
     } catch (err) {
-      const msg = err.response?.data?.detail || 'Invalid email or password.'
+      let msg = 'Invalid email or password.'
+      const detail = err.response?.data?.detail
+      if (typeof detail === 'string') {
+        msg = detail
+      } else if (Array.isArray(detail) && detail.length > 0) {
+        msg = detail.map((d) => d.msg || JSON.stringify(d)).join(', ')
+      } else if (err.message && !err.response) {
+        msg = err.message
+      }
       setError(msg)
       toast.error(msg)
     } finally {
