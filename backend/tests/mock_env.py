@@ -90,109 +90,160 @@ def run_coro(coro):
 
 def setup_mock_modules():
     """Ensure modules exist in sys.modules so app imports succeed in tests."""
-    if "bson" not in sys.modules:
-        bson_mock = MagicMock()
-        bson_mock.ObjectId = MockObjectId
-        bson_mock.errors = MagicMock()
-        bson_mock.errors.InvalidId = MockInvalidId
-        sys.modules["bson"] = bson_mock
-        sys.modules["bson.errors"] = bson_mock.errors
+    try:
+        import bson
+    except ImportError:
+        if "bson" not in sys.modules:
+            bson_mock = MagicMock()
+            bson_mock.ObjectId = MockObjectId
+            bson_mock.errors = MagicMock()
+            bson_mock.errors.InvalidId = MockInvalidId
+            sys.modules["bson"] = bson_mock
+            sys.modules["bson.errors"] = bson_mock.errors
 
-    if "fastapi" not in sys.modules:
-        fastapi_mock = MagicMock()
-        fastapi_mock.HTTPException = MockHTTPException
-        fastapi_mock.status = MockStatus
-        fastapi_mock.FastAPI = MagicMock
-        fastapi_mock.APIRouter = MagicMock
-        fastapi_mock.Depends = lambda x: x
-        fastapi_mock.Header = lambda *a, **kw: None
-        fastapi_mock.UploadFile = MagicMock
-        fastapi_mock.File = lambda *a, **kw: None
-        fastapi_mock.Query = lambda *a, **kw: None
-        sys.modules["fastapi"] = fastapi_mock
+    try:
+        import fastapi
+    except ImportError:
+        if "fastapi" not in sys.modules:
+            fastapi_mock = MagicMock()
+            fastapi_mock.HTTPException = MockHTTPException
+            fastapi_mock.status = MockStatus
+            fastapi_mock.FastAPI = MagicMock
+            fastapi_mock.APIRouter = MagicMock
+            fastapi_mock.Depends = lambda x: x
+            fastapi_mock.Header = lambda *a, **kw: None
+            fastapi_mock.UploadFile = MagicMock
+            fastapi_mock.File = lambda *a, **kw: None
+            fastapi_mock.Query = lambda *a, **kw: None
+            sys.modules["fastapi"] = fastapi_mock
 
-    if "fastapi.security" not in sys.modules:
-        sec_mock = MagicMock()
-        sec_mock.HTTPBearer = MagicMock
-        sec_mock.HTTPAuthorizationCredentials = MagicMock
-        sys.modules["fastapi.security"] = sec_mock
+    try:
+        import fastapi.security
+    except ImportError:
+        if "fastapi.security" not in sys.modules:
+            sec_mock = MagicMock()
+            sec_mock.HTTPBearer = MagicMock
+            sec_mock.HTTPAuthorizationCredentials = MagicMock
+            sys.modules["fastapi.security"] = sec_mock
 
-    if "fastapi.middleware.cors" not in sys.modules:
-        cors_mock = MagicMock()
-        cors_mock.CORSMiddleware = MagicMock()
-        sys.modules["fastapi.middleware"] = MagicMock()
-        sys.modules["fastapi.middleware.cors"] = cors_mock
+    try:
+        import fastapi.middleware.cors
+    except ImportError:
+        if "fastapi.middleware.cors" not in sys.modules:
+            cors_mock = MagicMock()
+            cors_mock.CORSMiddleware = MagicMock()
+            sys.modules["fastapi.middleware"] = MagicMock()
+            sys.modules["fastapi.middleware.cors"] = cors_mock
 
-    if "pydantic" not in sys.modules:
-        pydantic_mock = MagicMock()
+    try:
+        import pydantic
+    except ImportError:
+        if "pydantic" not in sys.modules:
+            pydantic_mock = MagicMock()
 
-        class MockBaseModel:
-            def __init__(self, **data):
-                for k, v in data.items():
-                    setattr(self, k, v)
-
-        pydantic_mock.BaseModel = MockBaseModel
-        pydantic_mock.EmailStr = str
-        pydantic_mock.Field = lambda *a, **kw: None
-        sys.modules["pydantic"] = pydantic_mock
-
-    if "pydantic_settings" not in sys.modules:
-        pyd_settings_mock = MagicMock()
-
-        class MockBaseSettings:
-            def __init__(self, **values):
-                for k, v in self.__class__.__dict__.items():
-                    if not k.startswith("_") and not callable(v) and not isinstance(v, property):
+            class MockBaseModel:
+                def __init__(self, **data):
+                    for k, v in data.items():
                         setattr(self, k, v)
-                for k, v in values.items():
-                    setattr(self, k, v)
 
-        pyd_settings_mock.BaseSettings = MockBaseSettings
-        pyd_settings_mock.SettingsConfigDict = lambda *a, **kw: {}
-        sys.modules["pydantic_settings"] = pyd_settings_mock
+            pydantic_mock.BaseModel = MockBaseModel
+            pydantic_mock.EmailStr = str
+            pydantic_mock.Field = lambda *a, **kw: None
+            sys.modules["pydantic"] = pydantic_mock
 
-    if "motor.motor_asyncio" not in sys.modules:
-        motor_mock = MagicMock()
-        motor_mock.AsyncIOMotorClient = MagicMock
-        sys.modules["motor"] = MagicMock()
-        sys.modules["motor.motor_asyncio"] = motor_mock
+    try:
+        import pydantic_settings
+    except ImportError:
+        if "pydantic_settings" not in sys.modules:
+            pyd_settings_mock = MagicMock()
 
-    if "langchain_chroma" not in sys.modules:
-        sys.modules["langchain_chroma"] = MagicMock()
+            class MockBaseSettings:
+                def __init__(self, **values):
+                    for k, v in self.__class__.__dict__.items():
+                        if not k.startswith("_") and not callable(v) and not isinstance(v, property):
+                            setattr(self, k, v)
+                    for k, v in values.items():
+                        setattr(self, k, v)
 
-    if "langchain_huggingface" not in sys.modules:
-        sys.modules["langchain_huggingface"] = MagicMock()
+            pyd_settings_mock.BaseSettings = MockBaseSettings
+            pyd_settings_mock.SettingsConfigDict = lambda *a, **kw: {}
+            sys.modules["pydantic_settings"] = pyd_settings_mock
 
-    if "langchain_openai" not in sys.modules:
-        sys.modules["langchain_openai"] = MagicMock()
+    try:
+        import motor.motor_asyncio
+    except ImportError:
+        if "motor.motor_asyncio" not in sys.modules:
+            motor_mock = MagicMock()
+            motor_mock.AsyncIOMotorClient = MagicMock
+            sys.modules["motor"] = MagicMock()
+            sys.modules["motor.motor_asyncio"] = motor_mock
 
-    if "langchain" not in sys.modules:
-        sys.modules["langchain"] = MagicMock()
+    try:
+        import langchain_chroma
+    except ImportError:
+        if "langchain_chroma" not in sys.modules:
+            sys.modules["langchain_chroma"] = MagicMock()
 
-    if "langgraph" not in sys.modules:
-        sys.modules["langgraph"] = MagicMock()
-        sys.modules["langgraph.graph"] = MagicMock()
+    try:
+        import langchain_huggingface
+    except ImportError:
+        if "langchain_huggingface" not in sys.modules:
+            sys.modules["langchain_huggingface"] = MagicMock()
 
-    if "langchain_core" not in sys.modules:
-        lc_mock = MagicMock()
-        lc_mock.__path__ = []
-        sys.modules["langchain_core"] = lc_mock
-        sys.modules["langchain_core.documents"] = MagicMock()
-        sys.modules["langchain_core.messages"] = MagicMock()
-        sys.modules["langchain_core.prompts"] = MagicMock()
+    try:
+        import langchain_openai
+    except ImportError:
+        if "langchain_openai" not in sys.modules:
+            sys.modules["langchain_openai"] = MagicMock()
 
-    if "langchain_community.document_loaders" not in sys.modules:
-        sys.modules["langchain_community"] = MagicMock()
-        sys.modules["langchain_community.document_loaders"] = MagicMock()
+    try:
+        import langchain
+    except ImportError:
+        if "langchain" not in sys.modules:
+            sys.modules["langchain"] = MagicMock()
 
-    if "langchain_text_splitters" not in sys.modules:
-        sys.modules["langchain_text_splitters"] = MagicMock()
+    try:
+        import langgraph
+    except ImportError:
+        if "langgraph" not in sys.modules:
+            sys.modules["langgraph"] = MagicMock()
+            sys.modules["langgraph.graph"] = MagicMock()
 
-    if "jose" not in sys.modules:
-        jose_mock = MagicMock()
-        jose_mock.jwt = MagicMock()
-        jose_mock.JWTError = Exception
-        sys.modules["jose"] = jose_mock
+    try:
+        import langchain_core
+    except ImportError:
+        if "langchain_core" not in sys.modules:
+            lc_mock = MagicMock()
+            lc_mock.__path__ = []
+            sys.modules["langchain_core"] = lc_mock
+            sys.modules["langchain_core.documents"] = MagicMock()
+            sys.modules["langchain_core.messages"] = MagicMock()
+            sys.modules["langchain_core.prompts"] = MagicMock()
 
-    if "bcrypt" not in sys.modules:
-        sys.modules["bcrypt"] = MagicMock()
+    try:
+        import langchain_community.document_loaders
+    except ImportError:
+        if "langchain_community.document_loaders" not in sys.modules:
+            sys.modules["langchain_community"] = MagicMock()
+            sys.modules["langchain_community.document_loaders"] = MagicMock()
+
+    try:
+        import langchain_text_splitters
+    except ImportError:
+        if "langchain_text_splitters" not in sys.modules:
+            sys.modules["langchain_text_splitters"] = MagicMock()
+
+    try:
+        import jose
+    except ImportError:
+        if "jose" not in sys.modules:
+            jose_mock = MagicMock()
+            jose_mock.jwt = MagicMock()
+            jose_mock.JWTError = Exception
+            sys.modules["jose"] = jose_mock
+
+    try:
+        import bcrypt
+    except ImportError:
+        if "bcrypt" not in sys.modules:
+            sys.modules["bcrypt"] = MagicMock()
