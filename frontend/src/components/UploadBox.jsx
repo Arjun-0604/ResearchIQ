@@ -60,6 +60,7 @@ export const UploadBox = ({ onUpload, loading }) => {
         <input
           type="file"
           id="pdf-upload"
+          aria-label="Upload PDF research document"
           accept=".pdf,application/pdf"
           className="hidden"
           onChange={handleChange}

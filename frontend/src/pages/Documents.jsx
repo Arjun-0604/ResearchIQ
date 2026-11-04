@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   FileText,
@@ -16,6 +16,7 @@ import { DocumentCard } from '../components/DocumentCard'
 import { UploadBox } from '../components/UploadBox'
 import { LoadingState } from '../components/LoadingState'
 import { EmptyState } from '../components/EmptyState'
+import { ConfirmModal } from '../components/ConfirmModal'
 import { useToast } from '../components/Toast'
 
 export const Documents = () => {
@@ -25,6 +26,13 @@ export const Documents = () => {
   const [uploading, setUploading] = useState(false)
   const [showUploadModal, setShowUploadModal] = useState(false)
   const [selectedDocIds, setSelectedDocIds] = useState([])
+
+  // Delete modal state
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+
+  // Polling ref to prevent timer leaks on unmount
+  const pollersRef = useRef(new Set())
 
   // Comparison modal state
   const [compareModalOpen, setCompareModalOpen] = useState(false)
@@ -47,6 +55,11 @@ export const Documents = () => {
 
   useEffect(() => {
     fetchDocuments()
+    return () => {
+      // Clean up all background polling timers on unmount
+      pollersRef.current.forEach((timerId) => clearInterval(timerId))
+      pollersRef.current.clear()
+    }
   }, [])
 
   const handleSearch = (e) => {
@@ -62,18 +75,24 @@ export const Documents = () => {
       setShowUploadModal(false)
       fetchDocuments()
 
-      // Poll periodically for status update
+      // Poll periodically with safety counter and cleanup
+      let attempts = 0
+      const maxAttempts = 40
       const interval = setInterval(async () => {
+        attempts += 1
         try {
           const updated = await documentService.get(doc.id)
-          if (updated.status === 'ready' || updated.status === 'failed') {
+          if (updated.status === 'ready' || updated.status === 'failed' || attempts >= maxAttempts) {
             clearInterval(interval)
+            pollersRef.current.delete(interval)
             fetchDocuments()
           }
         } catch {
           clearInterval(interval)
+          pollersRef.current.delete(interval)
         }
       }, 3000)
+      pollersRef.current.add(interval)
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Failed to upload document.')
     } finally {
@@ -81,15 +100,24 @@ export const Documents = () => {
     }
   }
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this document?')) return
+  const handleDelete = (id) => {
+    const doc = documents.find((d) => d.id === id)
+    setDeleteTarget(doc || { id, original_filename: 'Document' })
+  }
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return
     try {
-      await documentService.remove(id)
+      setDeleting(true)
+      await documentService.remove(deleteTarget.id)
       toast.success('Document deleted.')
-      setDocuments((prev) => prev.filter((d) => d.id !== id))
-      setSelectedDocIds((prev) => prev.filter((docId) => docId !== id))
+      setDocuments((prev) => prev.filter((d) => d.id !== deleteTarget.id))
+      setSelectedDocIds((prev) => prev.filter((docId) => docId !== deleteTarget.id))
+      setDeleteTarget(null)
     } catch {
       toast.error('Failed to delete document.')
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -207,13 +235,20 @@ export const Documents = () => {
 
       {/* Upload Modal */}
       {showUploadModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="upload-modal-title"
+        >
           <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl relative">
             <div className="flex items-center justify-between mb-6">
-              <h3 className="text-lg font-bold text-slate-900">Upload Research Document</h3>
+              <h3 id="upload-modal-title" className="text-lg font-bold text-slate-900">Upload Research Document</h3>
               <button
+                type="button"
                 onClick={() => setShowUploadModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                aria-label="Close upload dialog"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -225,16 +260,23 @@ export const Documents = () => {
 
       {/* Comparison Modal */}
       {compareModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="compare-modal-title"
+        >
           <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-4xl w-full max-h-[90vh] overflow-y-auto shadow-2xl relative">
             <div className="flex items-center justify-between pb-4 mb-6 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <GitCompare className="w-5 h-5 text-indigo-600" />
-                <h3 className="text-lg font-bold text-slate-900">Multi-Document Comparison</h3>
+                <h3 id="compare-modal-title" className="text-lg font-bold text-slate-900">Multi-Document Comparison</h3>
               </div>
               <button
+                type="button"
                 onClick={() => setCompareModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                aria-label="Close comparison dialog"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -286,6 +328,18 @@ export const Documents = () => {
           </div>
         </div>
       )}
+      {/* Delete Confirmation Modal */}
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete Document"
+        message={`Are you sure you want to delete "${deleteTarget?.original_filename || 'this document'}"? All indexed vector embeddings and chunks will be permanently removed.`}
+        confirmText="Delete Document"
+        cancelText="Cancel"
+        variant="danger"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => !deleting && setDeleteTarget(null)}
+      />
     </div>
   )
 }

@@ -29,7 +29,7 @@ export const Landing = () => {
     },
     {
       icon: FlaskConical,
-      title: 'AI Research Agent',
+      title: 'ResearchIQ Agent',
       description: 'Autonomous multi-step research workflows orchestrating document data and live web search via LangGraph.',
     },
     {
@@ -69,8 +69,8 @@ export const Landing = () => {
               <Brain className="w-6 h-6" />
             </div>
             <div>
-              <span className="font-bold text-white text-lg tracking-tight">AI Research</span>
-              <span className="text-xs text-blue-400 font-semibold block uppercase tracking-wider">Document Agent</span>
+              <span className="font-bold text-white text-lg tracking-tight">ResearchIQ</span>
+              <span className="text-xs text-blue-400 font-semibold block uppercase tracking-wider">AI Document Assistant</span>
             </div>
           </div>
 
@@ -245,7 +245,7 @@ export const Landing = () => {
 
       {/* Footer */}
       <footer className="border-t border-slate-800/80 py-8 px-6 text-center text-xs text-slate-500">
-        <p>© {new Date().getFullYear()} AI Research & Document Agent. Powered by FastAPI, MongoDB, LangChain & LangGraph.</p>
+        <p>© {new Date().getFullYear()} ResearchIQ — AI-Powered Research Document Assistant. Powered by FastAPI, MongoDB, LangChain & LangGraph.</p>
       </footer>
     </div>
   )

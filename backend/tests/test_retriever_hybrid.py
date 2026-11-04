@@ -1,10 +1,38 @@
+import math
 import unittest
 from unittest.mock import patch, MagicMock
 from langchain_core.documents import Document
-from app.ai.retriever import _compute_lexical_overlap, search
+from app.ai.retriever import _compute_lexical_overlap, _euclidean_to_cosine_relevance, search
 
 
 class TestRetrieverHybrid(unittest.TestCase):
+    def test_euclidean_to_cosine_relevance_calibration(self):
+        """Verify mathematical correctness of Euclidean-to-cosine relevance conversion."""
+        # Distance 0: identical vectors -> score 1.0
+        self.assertAlmostEqual(_euclidean_to_cosine_relevance(0.0), 1.0, places=4)
+
+        # Distance sqrt(2): orthogonal vectors (cos = 0) -> score 0.5
+        self.assertAlmostEqual(_euclidean_to_cosine_relevance(math.sqrt(2)), 0.5, places=4)
+
+        # Distance 2.0: opposite vectors (cos = -1) -> score 0.0
+        self.assertAlmostEqual(_euclidean_to_cosine_relevance(2.0), 0.0, places=4)
+
+        # Distance > 2.0: clamped to 0.0
+        self.assertEqual(_euclidean_to_cosine_relevance(2.5), 0.0)
+
+        # Distance < 0.0: clamped to 1.0
+        self.assertEqual(_euclidean_to_cosine_relevance(-0.5), 1.0)
+
+        # Monotonicity: smaller distance yields strictly higher relevance
+        self.assertGreater(
+            _euclidean_to_cosine_relevance(0.5),
+            _euclidean_to_cosine_relevance(1.0)
+        )
+        self.assertGreater(
+            _euclidean_to_cosine_relevance(1.0),
+            _euclidean_to_cosine_relevance(1.5)
+        )
+
     def test_compute_lexical_overlap_exact_and_partial(self):
         query = "machine learning models"
         text1 = "This paper surveys machine learning models for natural language processing."

@@ -41,3 +41,5 @@ venv/
 # Build and test artifacts
 *.log
 .pytest_cache/
+test-results/
+playwright-report/

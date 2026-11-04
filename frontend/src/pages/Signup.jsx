@@ -71,7 +71,7 @@ export const Signup = () => {
           Create your account
         </h2>
         <p className="mt-2 text-sm text-slate-400">
-          Start exploring your documents with intelligent AI research agents
+          Start exploring your documents with ResearchIQ intelligent research assistants
         </p>
       </div>
 

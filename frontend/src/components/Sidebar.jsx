@@ -38,14 +38,16 @@ export const Sidebar = ({ mobileOpen, setMobileOpen }) => {
             <Brain className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="font-bold text-white text-base leading-tight">AI Research</h1>
-            <p className="text-xs text-slate-400 font-medium">Document Agent</p>
+            <span className="font-bold text-white text-base leading-tight block">ResearchIQ</span>
+            <p className="text-xs text-slate-400 font-medium">AI Document Assistant</p>
           </div>
         </div>
         {mobileOpen && (
           <button
+            type="button"
             onClick={() => setMobileOpen(false)}
-            className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+            className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-500"
+            aria-label="Close navigation sidebar"
           >
             <X className="w-5 h-5" />
           </button>

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { authService } from '../services/auth'
+import { ConfirmModal } from '../components/ConfirmModal'
 import { useToast } from '../components/Toast'
 
 export const Settings = () => {
@@ -30,6 +31,10 @@ export const Settings = () => {
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [updatingPassword, setUpdatingPassword] = useState(false)
+
+  // Delete account modal state
+  const [showDeleteModal, setShowDeleteModal] = useState(false)
+  const [deletingAccount, setDeletingAccount] = useState(false)
 
   // AI Preferences state (client-side persisted)
   const [temperature, setTemperature] = useState(0.3)
@@ -78,19 +83,22 @@ export const Settings = () => {
     }
   }
 
-  const handleDeleteAccount = async () => {
-    const confirmation = window.prompt(
-      'Type "DELETE" to permanently delete your account, documents, and research data:'
-    )
-    if (confirmation !== 'DELETE') return
+  const handleDeleteAccount = () => {
+    setShowDeleteModal(true)
+  }
 
+  const confirmDeleteAccount = async () => {
     try {
+      setDeletingAccount(true)
       await authService.deleteAccount()
       toast.success('Account deleted.')
       await logout()
       navigate('/')
     } catch {
       toast.error('Failed to delete account.')
+    } finally {
+      setDeletingAccount(false)
+      setShowDeleteModal(false)
     }
   }
 
@@ -298,6 +306,19 @@ export const Settings = () => {
           </button>
         </div>
       </div>
+
+      {/* Delete Account Confirmation Modal */}
+      <ConfirmModal
+        isOpen={showDeleteModal}
+        title="Permanently Delete Account"
+        message="Are you sure you want to delete your ResearchIQ account? This will permanently wipe all your uploaded PDFs, indexed vector embeddings, conversation history, and research dossiers. This action cannot be undone."
+        confirmText="Permanently Delete Account"
+        cancelText="Keep Account"
+        variant="danger"
+        loading={deletingAccount}
+        onConfirm={confirmDeleteAccount}
+        onCancel={() => !deletingAccount && setShowDeleteModal(false)}
+      />
     </div>
   )
 }

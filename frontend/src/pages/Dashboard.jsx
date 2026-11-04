@@ -221,8 +221,17 @@ export const Dashboard = () => {
                 {recentResearch.map((task) => (
                   <div
                     key={task.id}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => navigate('/research')}
-                    className="p-4 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50/60 cursor-pointer transition-all flex items-start justify-between gap-3"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        navigate('/research')
+                      }
+                    }}
+                    aria-label={`Open research on ${task.question}`}
+                    className="p-4 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50/60 cursor-pointer transition-all flex items-start justify-between gap-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
                     <div className="flex-1 overflow-hidden">
                       <h4 className="text-sm font-semibold text-slate-800 truncate">

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { documentService } from '../services/documents'
 import { LoadingState } from '../components/LoadingState'
+import { ConfirmModal } from '../components/ConfirmModal'
 import { useToast } from '../components/Toast'
 
 export const DocumentDetail = () => {
@@ -24,6 +25,8 @@ export const DocumentDetail = () => {
   const [document, setDocument] = useState(null)
   const [loading, setLoading] = useState(true)
   const [summarizing, setSummarizing] = useState(false)
+  const [showDeleteModal, setShowDeleteModal] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   const fetchDoc = async () => {
     try {
@@ -55,14 +58,21 @@ export const DocumentDetail = () => {
     }
   }
 
-  const handleDelete = async () => {
-    if (!window.confirm('Are you sure you want to delete this document?')) return
+  const handleDelete = () => {
+    setShowDeleteModal(true)
+  }
+
+  const confirmDelete = async () => {
     try {
+      setDeleting(true)
       await documentService.remove(id)
       toast.success('Document deleted.')
       navigate('/documents')
     } catch {
       toast.error('Failed to delete document.')
+    } finally {
+      setDeleting(false)
+      setShowDeleteModal(false)
     }
   }
 
@@ -132,7 +142,8 @@ export const DocumentDetail = () => {
 
         <button
           onClick={handleSummarize}
-          disabled={summarizing}
+          disabled={summarizing || document.status !== 'ready'}
+          title={document.status !== 'ready' ? 'Document must be in ready status to summarize' : ''}
           className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-md shadow-blue-600/20 disabled:opacity-50 transition-all flex-shrink-0"
         >
           {summarizing ? (
@@ -238,6 +249,19 @@ export const DocumentDetail = () => {
           </button>
         </div>
       )}
+
+      {/* Delete Confirmation Modal */}
+      <ConfirmModal
+        isOpen={showDeleteModal}
+        title="Delete Document"
+        message={`Are you sure you want to delete "${document.original_filename}"? All associated summaries, vector embeddings, and chunks will be permanently removed.`}
+        confirmText="Delete Document"
+        cancelText="Cancel"
+        variant="danger"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => !deleting && setShowDeleteModal(false)}
+      />
     </div>
   )
 }

@@ -57,7 +57,7 @@ export const Login = () => {
           Welcome back
         </h2>
         <p className="mt-2 text-sm text-slate-400">
-          Sign in to access your research documents and AI workspaces
+          Sign in to ResearchIQ to access your research documents and AI workspaces
         </p>
       </div>
 

@@ -10,7 +10,7 @@ export const documentService = {
     return res.data
   },
   list: async (search = '') => {
-    const res = await api.get('/api/documents', {
+    const res = await api.get('/api/documents/', {
       params: search ? { search } : {},
     })
     return res.data

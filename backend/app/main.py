@@ -20,7 +20,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="DocuMind AI – Enterprise Document Intelligence & Report Generator",
+    title="ResearchIQ (DocuMind AI) – AI-Powered Research Document Assistant",
     description="Enterprise AI document intelligence, retrieval-augmented question answering, and autonomous research platform.",
     version="1.1.0",
     lifespan=lifespan,

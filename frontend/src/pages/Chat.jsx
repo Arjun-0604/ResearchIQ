@@ -14,12 +14,15 @@ import {
   Check,
   Mic,
   MicOff,
+  PanelLeft,
+  X,
 } from 'lucide-react'
 import { chatService } from '../services/chat'
 import { documentService } from '../services/documents'
 import { ChatMessage } from '../components/ChatMessage'
 import { LoadingState } from '../components/LoadingState'
 import { EmptyState } from '../components/EmptyState'
+import { ConfirmModal } from '../components/ConfirmModal'
 import { useToast } from '../components/Toast'
 
 export const Chat = () => {
@@ -36,6 +39,13 @@ export const Chat = () => {
   const [renamingId, setRenamingId] = useState(null)
   const [renameTitle, setRenameTitle] = useState('')
   const [isListening, setIsListening] = useState(false)
+
+  // Mobile layout state
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+
+  // Deletion modal state
+  const [deleteConvTarget, setDeleteConvTarget] = useState(null)
+  const [deletingConv, setDeletingConv] = useState(false)
 
   const messagesEndRef = useRef(null)
   const recognitionRef = useRef(null)
@@ -237,23 +247,32 @@ export const Chat = () => {
     )
   }
 
-  const handleDeleteConversation = async (e, id) => {
+  const handleDeleteConversation = (e, id) => {
     e.stopPropagation()
-    if (!window.confirm('Delete this conversation?')) return
+    const conv = conversations.find((c) => c.id === id)
+    setDeleteConvTarget(conv || { id, title: 'this conversation' })
+  }
+
+  const confirmDeleteConversation = async () => {
+    if (!deleteConvTarget) return
     try {
-      await chatService.deleteConversation(id)
+      setDeletingConv(true)
+      await chatService.deleteConversation(deleteConvTarget.id)
       toast.success('Conversation deleted.')
-      const remaining = conversations.filter((c) => c.id !== id)
+      const remaining = conversations.filter((c) => c.id !== deleteConvTarget.id)
       setConversations(remaining)
-      if (activeConvId === id) {
+      if (activeConvId === deleteConvTarget.id) {
         if (remaining.length > 0) {
           loadConversation(remaining[0].id)
         } else {
           handleNewChat()
         }
       }
+      setDeleteConvTarget(null)
     } catch {
       toast.error('Failed to delete conversation.')
+    } finally {
+      setDeletingConv(false)
     }
   }
 
@@ -279,14 +298,44 @@ export const Chat = () => {
   }
 
   return (
-    <div className="h-[calc(100vh-6rem)] flex flex-col md:flex-row bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+    <div className="h-[calc(100vh-6rem)] flex flex-col md:flex-row bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden relative">
+      {/* Mobile Drawer Backdrop */}
+      {mobileSidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-sm md:hidden animate-in fade-in duration-200"
+          onClick={() => setMobileSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* Left Conversations & Document Filter Sidebar */}
-      <div className="w-full md:w-80 bg-slate-50 border-r border-slate-200 flex flex-col justify-between overflow-hidden">
+      <div
+        className={`fixed inset-y-0 left-0 z-50 w-80 max-w-[85vw] bg-slate-50 border-r border-slate-200 flex flex-col justify-between overflow-hidden transition-transform duration-300 ease-in-out md:relative md:inset-auto md:z-auto md:translate-x-0 ${
+          mobileSidebarOpen
+            ? 'translate-x-0 shadow-2xl flex'
+            : '-translate-x-full hidden md:flex md:translate-x-0'
+        }`}
+      >
         <div className="p-4 space-y-4 flex-1 flex flex-col overflow-hidden">
+          {/* Mobile drawer header */}
+          <div className="flex items-center justify-between md:hidden pb-2 border-b border-slate-200">
+            <span className="font-bold text-slate-800 text-sm">Research Threads</span>
+            <button
+              onClick={() => setMobileSidebarOpen(false)}
+              className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200"
+              aria-label="Close threads panel"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
           {/* New Chat Button */}
           <button
-            onClick={handleNewChat}
-            className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-sm font-semibold shadow-sm transition-all"
+            onClick={() => {
+              handleNewChat()
+              setMobileSidebarOpen(false)
+            }}
+            className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-sm font-semibold shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <Plus className="w-4 h-4" />
             <span>New Research Chat</span>
@@ -306,8 +355,20 @@ export const Chat = () => {
                 return (
                   <div
                     key={conv.id}
-                    onClick={() => loadConversation(conv.id)}
-                    className={`group relative flex items-center justify-between p-3 rounded-xl cursor-pointer text-xs font-medium transition-all ${
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => {
+                      loadConversation(conv.id)
+                      setMobileSidebarOpen(false)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        loadConversation(conv.id)
+                        setMobileSidebarOpen(false)
+                      }
+                    }}
+                    className={`group relative flex items-center justify-between p-3 rounded-xl cursor-pointer text-xs font-medium transition-all focus:outline-none focus:ring-2 focus:ring-blue-500 ${
                       isActive
                         ? 'bg-blue-100/70 text-blue-900 font-semibold'
                         : 'text-slate-600 hover:bg-slate-200/50 hover:text-slate-900'
@@ -323,10 +384,12 @@ export const Chat = () => {
                             onChange={(e) => setRenameTitle(e.target.value)}
                             className="w-full px-2 py-1 text-xs border rounded bg-white"
                             autoFocus
+                            aria-label="Conversation title"
                           />
                           <button
                             onClick={(e) => handleRename(e, conv.id)}
                             className="p-1 hover:text-blue-600"
+                            aria-label="Save title"
                           >
                             <Check className="w-3 h-3" />
                           </button>
@@ -348,6 +411,7 @@ export const Chat = () => {
                           }}
                           className="p-1 text-slate-400 hover:text-slate-700"
                           title="Rename"
+                          aria-label="Rename conversation"
                         >
                           <Edit2 className="w-3 h-3" />
                         </button>
@@ -355,6 +419,7 @@ export const Chat = () => {
                           onClick={(e) => handleDeleteConversation(e, conv.id)}
                           className="p-1 text-slate-400 hover:text-rose-600"
                           title="Delete"
+                          aria-label="Delete conversation"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -388,8 +453,17 @@ export const Chat = () => {
                   return (
                     <div
                       key={doc.id}
+                      role="checkbox"
+                      aria-checked={isSelected}
+                      tabIndex={0}
                       onClick={() => toggleDocSelection(doc.id)}
-                      className={`flex items-center gap-2 p-2 rounded-lg text-xs cursor-pointer select-none transition-colors ${
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          toggleDocSelection(doc.id)
+                        }
+                      }}
+                      className={`flex items-center gap-2 p-2 rounded-lg text-xs cursor-pointer select-none transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 ${
                         isSelected
                           ? 'bg-blue-50 text-blue-900 font-medium'
                           : 'text-slate-600 hover:bg-slate-200/50'
@@ -413,7 +487,31 @@ export const Chat = () => {
       </div>
 
       {/* Main Chat Interface */}
-      <div className="flex-1 flex flex-col justify-between bg-slate-50/40">
+      <div className="flex-1 flex flex-col justify-between bg-slate-50/40 overflow-hidden">
+        {/* Mobile Header with Thread Drawer Toggle */}
+        <div className="md:hidden flex items-center justify-between p-3 bg-white border-b border-slate-200 z-10">
+          <button
+            onClick={() => setMobileSidebarOpen(true)}
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors"
+            aria-label="Open research threads"
+          >
+            <PanelLeft className="w-4 h-4 text-blue-600" />
+            <span>Threads ({conversations.length})</span>
+          </button>
+
+          <span className="text-xs text-slate-500 truncate max-w-[180px] font-medium">
+            {conversations.find((c) => c.id === activeConvId)?.title || 'New Chat'}
+          </span>
+
+          <button
+            onClick={handleNewChat}
+            className="p-1.5 rounded-xl bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
+            title="New Chat"
+            aria-label="New research chat"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+        </div>
         {/* Messages Scroll Area */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
           {loadingConv ? (
@@ -504,6 +602,19 @@ export const Chat = () => {
           </form>
         </div>
       </div>
+
+      {/* Delete Conversation Confirmation Modal */}
+      <ConfirmModal
+        isOpen={Boolean(deleteConvTarget)}
+        title="Delete Conversation"
+        message={`Are you sure you want to delete "${deleteConvTarget?.title || 'this conversation'}"? All chat history and assistant responses will be permanently removed.`}
+        confirmText="Delete Conversation"
+        cancelText="Cancel"
+        variant="danger"
+        loading={deletingConv}
+        onConfirm={confirmDeleteConversation}
+        onCancel={() => !deletingConv && setDeleteConvTarget(null)}
+      />
     </div>
   )
 }

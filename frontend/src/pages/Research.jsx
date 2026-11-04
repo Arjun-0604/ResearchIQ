@@ -330,27 +330,33 @@ export const Research = () => {
 
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
+                    type="button"
                     onClick={() => handleExport('pdf')}
                     disabled={exporting}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition-all"
+                    aria-label="Export PDF"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-rose-500"
                     title="Export as PDF Document"
                   >
                     <Download className="w-3.5 h-3.5 text-rose-600" />
                     <span>PDF</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleExport('docx')}
                     disabled={exporting}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition-all"
+                    aria-label="Export DOCX"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-blue-500"
                     title="Export as Word Document"
                   >
                     <Download className="w-3.5 h-3.5 text-blue-600" />
                     <span>DOCX</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleExport('md')}
                     disabled={exporting}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition-all"
+                    aria-label="Export Markdown"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-slate-500"
                     title="Export as Markdown"
                   >
                     <Download className="w-3.5 h-3.5 text-slate-600" />
@@ -366,6 +372,27 @@ export const Research = () => {
                     Executive Summary
                   </h3>
                   <p className="text-slate-800 text-sm leading-relaxed">{result.executive_summary || result.summary}</p>
+                </div>
+              )}
+
+              {/* Citation Verification Score */}
+              {result.verification_score !== undefined && (
+                <div className="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200 flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-sm shadow-sm">
+                      {result.verification_score}%
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+                        Citation Fidelity Score
+                      </h4>
+                      <p className="text-xs text-indigo-700 mt-0.5">
+                        {result.verification_score >= 80
+                          ? 'High empirical alignment with source literature'
+                          : 'Moderate verification alignment with retrieved evidence'}
+                      </p>
+                    </div>
+                  </div>
                 </div>
               )}
 

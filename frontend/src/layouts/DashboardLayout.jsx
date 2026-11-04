@@ -14,12 +14,14 @@ export const DashboardLayout = () => {
         {/* Mobile Header Bar */}
         <header className="md:hidden flex items-center justify-between p-4 bg-white border-b border-slate-200 z-10">
           <button
+            type="button"
             onClick={() => setMobileOpen(true)}
-            className="p-2 rounded-xl text-slate-600 hover:bg-slate-100"
+            className="p-2 rounded-xl text-slate-600 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            aria-label="Open navigation menu"
           >
             <Menu className="w-6 h-6" />
           </button>
-          <span className="font-bold text-slate-800 text-sm">AI Research Agent</span>
+          <span className="font-bold text-slate-800 text-sm">ResearchIQ</span>
           <div className="w-8" />
         </header>
 

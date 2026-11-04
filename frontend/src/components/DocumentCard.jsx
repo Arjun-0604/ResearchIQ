@@ -45,8 +45,17 @@ export const DocumentCard = ({ document, onDelete, onClick, selected, onSelect }
 
   return (
     <div
+      role="button"
+      tabIndex={0}
       onClick={onClick}
-      className={`group relative bg-white border rounded-2xl p-5 hover:shadow-md transition-all duration-200 cursor-pointer flex flex-col justify-between ${
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onClick && onClick()
+        }
+      }}
+      aria-label={`Open document ${document.original_filename}`}
+      className={`group relative bg-white border rounded-2xl p-5 hover:shadow-md transition-all duration-200 cursor-pointer flex flex-col justify-between focus:outline-none focus:ring-2 focus:ring-blue-500 ${
         selected ? 'border-blue-600 ring-2 ring-blue-100 bg-blue-50/20' : 'border-slate-200 hover:border-slate-300'
       }`}
     >
@@ -57,6 +66,7 @@ export const DocumentCard = ({ document, onDelete, onClick, selected, onSelect }
               <input
                 type="checkbox"
                 checked={selected || false}
+                aria-label={`Select document ${document.original_filename}`}
                 onChange={(e) => {
                   e.stopPropagation()
                   onSelect(document.id)
@@ -72,12 +82,14 @@ export const DocumentCard = ({ document, onDelete, onClick, selected, onSelect }
             {getStatusBadge(document.status)}
             {onDelete && (
               <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation()
                   onDelete(document.id)
                 }}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors focus:outline-none focus:ring-2 focus:ring-rose-500"
                 title="Delete document"
+                aria-label={`Delete document ${document.original_filename}`}
               >
                 <Trash2 className="w-4 h-4" />
               </button>

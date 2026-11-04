@@ -12,14 +12,33 @@ warnings.filterwarnings("ignore", message=".*Relevance scores must be between 0 
 logger = logging.getLogger(__name__)
 
 
+def _euclidean_to_cosine_relevance(distance: float) -> float:
+    """
+    Mathematically exact conversion of Euclidean distance d in [0, 2]
+    between unit-normalized embeddings to cosine relevance in [0, 1]:
+      cos(theta) = 1.0 - (d^2) / 2.0
+      normalized_relevance = (cos(theta) + 1.0) / 2.0 = 1.0 - (d^2) / 4.0
+    Clamped to [0.0, 1.0] for numerical stability.
+    """
+    try:
+        d = max(0.0, float(distance))
+        if d >= 2.0:
+            return 0.0
+        return max(0.0, min(1.0, 1.0 - (d * d) / 4.0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def get_vectorstore(user_id: str) -> Chroma:
     """
-    Returns a persistent Chroma vectorstore instance isolated for the given user.
+    Returns a persistent Chroma vectorstore instance isolated for the given user
+    with mathematically calibrated Euclidean-to-cosine relevance conversion.
     """
     return Chroma(
         collection_name=f"user_{user_id}",
         persist_directory=settings.CHROMA_PERSIST_DIRECTORY,
-        embedding_function=get_embeddings()
+        embedding_function=get_embeddings(),
+        relevance_score_fn=_euclidean_to_cosine_relevance,
     )
 
 

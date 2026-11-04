@@ -74,7 +74,9 @@ export const ChatMessage = ({ message }) => {
               <button
                 type="button"
                 onClick={() => setShowClaims(!showClaims)}
-                className="text-xs text-blue-600 hover:text-blue-700 font-medium flex items-center gap-0.5"
+                aria-expanded={showClaims}
+                aria-label={showClaims ? 'Hide verified claim details' : 'Audit verified claims details'}
+                className="text-xs text-blue-600 hover:text-blue-700 font-medium flex items-center gap-0.5 focus:outline-none focus:underline"
               >
                 {showClaims ? 'Hide details' : 'Audit claims'}
                 {showClaims ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
