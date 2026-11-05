@@ -5,7 +5,7 @@ from langgraph.graph import StateGraph, END
 from langchain_core.messages import HumanMessage
 from app.ai.llm import get_llm, handle_llm_exception
 from app.ai.prompts import QUERY_ANALYSIS_PROMPT, RESEARCH_ANALYSIS_PROMPT
-from app.ai.retriever import search
+from app.ai.retriever import search, async_search
 from app.ai.citation_verifier import verify_answer_citations
 from app.config.settings import settings
 
@@ -52,7 +52,7 @@ def route_research(state: ResearchState):
 
 
 async def retrieve_documents(state: ResearchState):
-    chunks = search(
+    chunks = await async_search(
         user_id=state["user_id"],
         query=state["question"],
         k=8,

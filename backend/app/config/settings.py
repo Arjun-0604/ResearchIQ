@@ -20,6 +20,14 @@ class Settings(BaseSettings):
     CHUNK_OVERLAP: int = 200
     MAX_FILE_SIZE: int = 20 * 1024 * 1024
     TAVILY_API_KEY: str = ""
+    # Phase 4: Cross-Encoder Reranker & NLI Configuration
+    RERANKER_ENABLED: bool = True
+    RERANKER_MODEL: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    RERANKER_CANDIDATE_MULTIPLIER: int = 3
+    RERANKER_MIN_CANDIDATES: int = 20
+    RERANKER_MAX_CANDIDATES: int = 50
+    NLI_ENABLED: bool = True
+    NLI_MODEL: str = "cross-encoder/nli-deberta-v3-small"
     # Accept a list or a comma‑separated string for CORS origins
     CORS_ORIGINS: Union[List[str], str] = (
         "http://localhost:5173,http://127.0.0.1:5173,"

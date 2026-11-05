@@ -11,7 +11,7 @@ from app.ai import rag_chain
 from app.ai.llm import get_llm, handle_llm_exception, LLMError
 from app.ai.rag_chain import DocumentSummaryError
 from app.ai.prompts import QA_PROMPT
-from app.ai.retriever import search
+from app.ai.retriever import search, async_search
 from app.ai.citation_verifier import verify_answer_citations
 from app.utils.validation import validate_object_id
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
@@ -146,7 +146,7 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
             valid_document_ids.append(str(doc_oid))
 
     # Retrieve chunks
-    chunks = search(user_id, request.message, k=5, document_ids=valid_document_ids)
+    chunks = await async_search(user_id, request.message, k=5, document_ids=valid_document_ids)
     context_parts = []
     sources = []
     unique_sources = set()

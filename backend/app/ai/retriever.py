@@ -1,4 +1,5 @@
 import re
+import asyncio
 import logging
 import warnings
 from typing import Optional
@@ -76,12 +77,17 @@ def search(
 ) -> list[Document]:
     """
     Advanced semantic retrieval pipeline:
-    1. Filters by user collection and optional document_ids.
-    2. Retrieves candidate chunks using vector similarity.
-    3. Applies hybrid lexical re-ranking (dense semantic similarity + keyword overlap).
-    4. Deduplicates overlapping chunks.
-    5. Returns the top-k highest scoring chunks with relevance metadata.
+    1. Validates strict integer bounds (1 <= k <= 25).
+    2. Filters by user collection and optional document_ids.
+    3. Retrieves candidate pool using candidate formula: fetch_k = min(max(k * multiplier, min_pool), max_pool).
+    4. Deduplicates overlapping chunks and computes dense + lexical signals.
+    5. Applies Cross-Encoder reranking over the full candidate pool when available.
+    6. Falls back gracefully to calibrated hybrid bi-encoder ranking if reranker is unavailable.
+    7. Returns top-k highest scoring chunks with enriched relevance metadata.
     """
+    if isinstance(k, bool) or not isinstance(k, int) or k < 1 or k > 25:
+        raise ValueError(f"Retrieval parameter 'k' must be a strict integer between 1 and 25 (received {k!r})")
+
     vectorstore = get_vectorstore(user_id)
     where_filter = None
     if document_ids:
@@ -90,7 +96,10 @@ def search(
         else:
             where_filter = {"document_id": {"$in": document_ids}}
 
-    fetch_k = min(k * 3, 20)
+    fetch_k = min(
+        max(k * settings.RERANKER_CANDIDATE_MULTIPLIER, settings.RERANKER_MIN_CANDIDATES),
+        settings.RERANKER_MAX_CANDIDATES
+    )
     try:
         # Retrieve candidates with relevance scores
         results_with_scores = vectorstore.similarity_search_with_relevance_scores(
@@ -103,7 +112,7 @@ def search(
         docs = vectorstore.similarity_search(query, k=k, filter=where_filter)
         return docs[:k]
 
-    scored_docs: list[tuple[Document, float]] = []
+    candidate_docs: list[Document] = []
     seen_contents = set()
 
     for doc, dense_score in results_with_scores:
@@ -122,13 +131,102 @@ def search(
         hybrid_score = round(0.70 * dense_score + 0.30 * lexical_score, 4)
 
         if hybrid_score >= score_threshold:
-            doc.metadata["relevance_score"] = hybrid_score
             doc.metadata["dense_score"] = round(dense_score, 4)
-            scored_docs.append((doc, hybrid_score))
+            doc.metadata["lexical_score"] = round(lexical_score, 4)
+            doc.metadata["hybrid_score"] = hybrid_score
+            doc.metadata["relevance_score"] = hybrid_score
+            candidate_docs.append(doc)
 
-    # Sort descending by hybrid score
-    scored_docs.sort(key=lambda x: x[1], reverse=True)
-    return [d[0] for d in scored_docs[:k]]
+    if not candidate_docs:
+        return []
+
+    # Two-stage retrieval: Apply Cross-Encoder reranking over candidate pool
+    from app.ai.reranker import get_reranker
+    reranker = get_reranker()
+    if reranker.is_available:
+        return reranker.rerank(query, candidate_docs, top_k=k)
+
+    # Safe Fallback: Sort descending by hybrid score if reranker is disabled or failing
+    candidate_docs.sort(key=lambda d: d.metadata.get("hybrid_score", 0.0), reverse=True)
+    return candidate_docs[:k]
+
+
+async def async_search(
+    user_id: str,
+    query: str,
+    k: int = 5,
+    document_ids: Optional[list[str]] = None,
+    score_threshold: float = 0.0
+) -> list[Document]:
+    """
+    Asynchronous semantic retrieval pipeline:
+    1. Validates strict integer bounds (1 <= k <= 25).
+    2. Offloads vectorstore search to worker thread, preventing event loop blocking.
+    3. Retrieves candidate pool: fetch_k = min(max(k * multiplier, min_pool), max_pool).
+    4. Deduplicates overlapping chunks and computes dense + lexical signals.
+    5. Non-blockingly awaits Cross-Encoder reranking via async_rerank() over candidate pool.
+    6. Falls back gracefully to calibrated hybrid bi-encoder ranking if reranker is unavailable.
+    7. Returns top-k highest scoring chunks with enriched relevance metadata.
+    """
+    if isinstance(k, bool) or not isinstance(k, int) or k < 1 or k > 25:
+        raise ValueError(f"Retrieval parameter 'k' must be a strict integer between 1 and 25 (received {k!r})")
+
+    vectorstore = get_vectorstore(user_id)
+    where_filter = None
+    if document_ids:
+        if len(document_ids) == 1:
+            where_filter = {"document_id": document_ids[0]}
+        else:
+            where_filter = {"document_id": {"$in": document_ids}}
+
+    fetch_k = min(
+        max(k * settings.RERANKER_CANDIDATE_MULTIPLIER, settings.RERANKER_MIN_CANDIDATES),
+        settings.RERANKER_MAX_CANDIDATES
+    )
+    try:
+        results_with_scores = await asyncio.to_thread(
+            vectorstore.similarity_search_with_relevance_scores,
+            query,
+            k=fetch_k,
+            filter=where_filter
+        )
+    except Exception as e:
+        logger.warning(f"similarity_search_with_relevance_scores failed, falling back to standard search: {e}")
+        docs = await asyncio.to_thread(vectorstore.similarity_search, query, k=k, filter=where_filter)
+        return docs[:k]
+
+    candidate_docs: list[Document] = []
+    seen_contents = set()
+
+    for doc, dense_score in results_with_scores:
+        dense_score = max(0.0, min(1.0, float(dense_score)))
+        content_hash = doc.page_content.strip()[:100]
+        if content_hash in seen_contents:
+            continue
+        seen_contents.add(content_hash)
+
+        lexical_score = _compute_lexical_overlap(query, doc.page_content)
+        hybrid_score = round(0.70 * dense_score + 0.30 * lexical_score, 4)
+
+        if hybrid_score >= score_threshold:
+            doc.metadata["dense_score"] = round(dense_score, 4)
+            doc.metadata["lexical_score"] = round(lexical_score, 4)
+            doc.metadata["hybrid_score"] = hybrid_score
+            doc.metadata["relevance_score"] = hybrid_score
+            candidate_docs.append(doc)
+
+    if not candidate_docs:
+        return []
+
+    # Two-stage retrieval: Apply non-blocking asynchronous Cross-Encoder reranking
+    from app.ai.reranker import get_reranker
+    reranker = get_reranker()
+    if reranker.is_available:
+        return await reranker.async_rerank(query, candidate_docs, top_k=k)
+
+    # Safe Fallback: Sort descending by hybrid score if reranker is disabled or failing
+    candidate_docs.sort(key=lambda d: d.metadata.get("hybrid_score", 0.0), reverse=True)
+    return candidate_docs[:k]
 
 
 def delete_document_vectors(user_id: str, document_id: str):

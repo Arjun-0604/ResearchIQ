@@ -8,15 +8,22 @@ from app.routes.auth import router as auth_router
 from app.routes.documents import router as document_router
 from app.routes.chat import router as chat_router
 from app.routes.research import router as research_router
+from app.ai.reranker import init_reranker, shutdown_reranker
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup: Initialize MongoDB connection and verify reachability
     await connect_db()
-    yield
-    # Shutdown: Cleanly close MongoDB connection
-    await close_db()
+    # Phase 4: Pre-warm Cross-Encoder reranker asynchronously
+    init_reranker()
+    try:
+        yield
+    finally:
+        # Phase 4: Cleanly shut down reranker worker threads
+        shutdown_reranker()
+        # Shutdown: Cleanly close MongoDB connection
+        await close_db()
 
 
 app = FastAPI(

@@ -5,7 +5,7 @@ from typing import Optional, Any
 from bson import ObjectId
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 from app.ai.llm import get_llm, handle_llm_exception, LLMError
-from app.ai.retriever import search, get_vectorstore
+from app.ai.retriever import search, async_search, get_vectorstore
 from app.ai.prompts import QA_PROMPT, CHUNK_SUMMARY_PROMPT, FINAL_SUMMARY_PROMPT, COMPARISON_PROMPT
 from app.ai.citation_verifier import verify_answer_citations
 from app.database.mongodb import get_database
@@ -38,7 +38,7 @@ async def ask_question(
     RAG-powered question answering with source citations and evidence-based citation verification.
     """
     llm = get_llm(temperature=0.2)
-    chunks = search(user_id, question, k=5, document_ids=document_ids)
+    chunks = await async_search(user_id, question, k=5, document_ids=document_ids)
 
     context_parts = []
     sources = []
