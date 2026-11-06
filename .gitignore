@@ -38,6 +38,9 @@ venv/
 .env.*
 !.env.example
 
+# SQLite database (Phase 4.2 — never commit the database file)
+backend/data/
+
 # Build and test artifacts
 *.log
 .pytest_cache/

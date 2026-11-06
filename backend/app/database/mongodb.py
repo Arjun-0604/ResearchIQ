@@ -1,5 +1,18 @@
+"""
+DEPRECATED: ResearchIQ has migrated from MongoDB Atlas to local SQLite with SQLAlchemy async ORM (WAL mode).
+See `app.database.sqlite` and `app.database.models` for the active database engine and models.
+This file is preserved solely as a legacy fallback reference and is not used by the application runtime.
+"""
+
 import os
 import logging
+import warnings
+
+warnings.warn(
+    "app.database.mongodb is deprecated and replaced by app.database.sqlite.",
+    DeprecationWarning,
+    stacklevel=2
+)
 import certifi
 from motor.motor_asyncio import AsyncIOMotorClient
 from app.config.settings import settings

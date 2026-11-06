@@ -5,22 +5,16 @@ from uuid import uuid4
 from httpx import AsyncClient, ASGITransport
 
 from app.main import app
-from app.database.mongodb import connect_db, close_db, get_database
+from app.database.sqlite import init_db
 
 
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "fixtures", "pdfs")
 
 
-@pytest.fixture(autouse=True)
-async def setup_db_connection():
-    await connect_db()
-    yield
-    await close_db()
-
-
 @pytest.mark.anyio
 async def test_stage7_frontend_backend_api_contract():
     """Stage 7: Verify complete HTTP API contract matching frontend client expectations."""
+    await init_db(force_reconnect=True)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
         # 1. Health check
         health_res = await client.get("/health")

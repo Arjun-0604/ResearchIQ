@@ -6,9 +6,9 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![LangGraph](https://img.shields.io/badge/LangGraph-0.2-FF6F00?logo=langchain&logoColor=white)
-![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-47A248?logo=mongodb&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-WAL_Mode-003B57?logo=sqlite&logoColor=white)
 ![ChromaDB](https://img.shields.io/badge/ChromaDB-Vector_Store-FF6B35)
-![Tests](https://img.shields.io/badge/Tests-45%2F45_passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-93%2F93_passing-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT-blue)
 
 **An end-to-end intelligent document analysis and autonomous research platform.**  
@@ -57,7 +57,7 @@ Upload PDFs → Index semantically → Query with citations → Summarize → Re
     Metadata & Sessions                      Vectors & Embeddings
            │                                        │
 ┌──────────▼──────────┐              ┌──────────────▼──────────────────┐
-│   MongoDB Atlas      │              │      ChromaDB (Local Persist)   │
+│ SQLite DB (WAL Mode) │              │      ChromaDB (Local Persist)   │
 │  users, documents,   │              │  Per-user collections           │
 │  conversations,      │              │  all-MiniLM-L6-v2 384-dim       │
 │  messages, research  │              │  Hybrid dense + lexical search  │
@@ -137,7 +137,7 @@ Upload PDFs → Index semantically → Query with citations → Summarize → Re
 |---|---|---|
 | Python | 3.12+ | [python.org](https://www.python.org/downloads/) |
 | Node.js + npm | 18+ | [nodejs.org](https://nodejs.org/) |
-| MongoDB Atlas | Free tier OK | [mongodb.com/atlas](https://www.mongodb.com/atlas) |
+| SQLite 3 | Built-in | [sqlite.org](https://www.sqlite.org/) |
 | OpenRouter API Key | — | [openrouter.ai/keys](https://openrouter.ai/keys) |
 | Tavily API Key | Optional | [tavily.com](https://tavily.com/) |
 
@@ -168,15 +168,15 @@ pip install -r requirements.txt
 
 # Configure environment
 copy .env.example .env
-# Edit backend\.env — set MONGO_URI, JWT_SECRET, LLM_API_KEY
+# Edit backend\.env — set JWT_SECRET, LLM_API_KEY (database defaults to local SQLite)
 notepad .env
 ```
 
 **Required `.env` variables:**
 
 ```env
-MONGO_URI=mongodb+srv://<user>:<pass>@cluster0.xxxxx.mongodb.net/research_agent
-DATABASE_NAME=research_agent
+DATA_DIRECTORY=./data
+DATABASE_URL=sqlite+aiosqlite:///./data/researchiq.db
 JWT_SECRET=<generate with: python -c "import secrets; print(secrets.token_hex(32))">
 LLM_API_KEY=sk-or-v1-<your-openrouter-key>
 LLM_MODEL=meta-llama/llama-3.3-70b-instruct:free
@@ -340,10 +340,10 @@ npm run build
 
 ## 🔐 Security Notes
 
-- All secrets (`MONGO_URI`, `JWT_SECRET`, `LLM_API_KEY`) are loaded from `.env` which is excluded by `.gitignore`
+- All secrets (`JWT_SECRET`, `LLM_API_KEY`) are loaded from `.env` which is excluded by `.gitignore`
 - `JWT_SECRET` should be at least 64 hex characters: `python -c "import secrets; print(secrets.token_hex(32))"`
 - Per-user ChromaDB collections ensure document isolation
-- BSON ObjectId validation on all routes prevents injection
+- String ID validation on all routes prevents injection
 
 ---
 
@@ -358,7 +358,7 @@ npm run build
 | Embeddings | HuggingFace `all-MiniLM-L6-v2` (local) |
 | LLM Provider | OpenRouter API (ChatOpenAI interface) |
 | Vector Store | ChromaDB (persistent local) |
-| Database | MongoDB Atlas (async via Motor) |
+| Database | SQLite (WAL mode, async via SQLAlchemy + aiosqlite) |
 | Auth | JWT HS256 + bcrypt |
 | PDF Parsing | PyPDFLoader + pytesseract OCR fallback |
 | Web Search | Tavily Search API (optional) |

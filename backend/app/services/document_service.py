@@ -1,24 +1,27 @@
 import os
+import re
 import asyncio
 import logging
 from uuid import uuid4
 from datetime import datetime, timezone
-from fastapi import UploadFile, HTTPException, status
-from bson import ObjectId
+from fastapi import UploadFile, HTTPException, status, Response
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select, func
 from langchain_community.document_loaders import PyPDFLoader
-from langchain_core.documents import Document
+from langchain_core.documents import Document as LCDocument
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from app.config.settings import settings
-from app.database.mongodb import get_database
+from app.database.sqlite import session_scope
+from app.database.models import Document, Conversation, Message, ResearchTask
 from app.models.document import document_response
 from app.ai import retriever
-from app.utils.validation import validate_object_id
+from app.utils.validation import validate_id, validate_object_id
 
 logger = logging.getLogger(__name__)
 
 
-def _extract_text_with_ocr_fallback(file_path: str) -> tuple[list[Document], bool]:
+def _extract_text_with_ocr_fallback(file_path: str) -> tuple[list[LCDocument], bool]:
     """
     Attempts standard PDF text extraction via PyPDFLoader first.
     If 0 or insufficient text is found (scanned PDF), attempts OCR fallback if pytesseract is available.
@@ -45,7 +48,7 @@ def _extract_text_with_ocr_fallback(file_path: str) -> tuple[list[Document], boo
         for i, img in enumerate(images):
             ocr_text = pytesseract.image_to_string(img)
             if ocr_text.strip():
-                ocr_pages.append(Document(page_content=ocr_text, metadata={"page": i + 1, "source": file_path, "ocr": True}))
+                ocr_pages.append(LCDocument(page_content=ocr_text, metadata={"page": i + 1, "source": file_path, "ocr": True}))
 
         if ocr_pages:
             return ocr_pages, True
@@ -70,66 +73,70 @@ async def upload_document(file: UploadFile, user: dict) -> dict:
     with open(file_path, "wb") as f:
         f.write(content)
 
-    db = get_database()
+    user_id_str = str(validate_id(user.get("id") or user.get("_id"), "user ID"))
     now = datetime.now(timezone.utc)
-    user_oid = validate_object_id(user["_id"], "user ID")
 
-    doc = {
-        "user_id": user_oid,
-        "filename": unique_filename,
-        "original_filename": file.filename,
-        "file_size": len(content),
-        "status": "uploading",
-        "created_at": now,
-        "updated_at": now
-    }
+    async with session_scope() as session:
+        doc = Document(
+            user_id=user_id_str,
+            filename=unique_filename,
+            original_filename=file.filename,
+            file_size=len(content),
+            status="uploading",
+            created_at=now,
+            updated_at=now
+        )
+        session.add(doc)
+        await session.flush()
+        doc_dict = doc.to_dict()
 
-    result = await db.documents.insert_one(doc)
-    doc["_id"] = result.inserted_id
+    asyncio.create_task(process_document(doc_dict["id"], file_path, user_id_str))
 
-    asyncio.create_task(process_document(str(result.inserted_id), file_path, str(user_oid)))
-
-    return document_response(doc)
+    return document_response(doc_dict)
 
 
 async def process_document(document_id: str, file_path: str, user_id: str):
-    db = get_database()
     try:
-        doc_oid = validate_object_id(document_id, "document ID", status.HTTP_400_BAD_REQUEST)
-        await db.documents.update_one({"_id": doc_oid}, {"$set": {"status": "processing", "updated_at": datetime.now(timezone.utc)}})
+        doc_id_str = str(validate_id(document_id, "document ID", status.HTTP_400_BAD_REQUEST))
+        async with session_scope() as session:
+            result = await session.execute(select(Document).where(Document.id == doc_id_str))
+            doc = result.scalars().first()
+            if doc:
+                doc.status = "processing"
+                doc.updated_at = datetime.now(timezone.utc)
 
         pages, is_ocr = await asyncio.to_thread(lambda: _extract_text_with_ocr_fallback(file_path))
 
         total_text_length = sum(len(page.page_content.strip()) for page in pages) if pages else 0
         if total_text_length == 0:
-            await db.documents.update_one(
-                {"_id": doc_oid},
-                {
-                    "$set": {
-                        "status": "failed",
-                        "error_message": "Document contains no extractable text (e.g., scanned image PDF). Please upload a text-based PDF or install Tesseract OCR on Windows.",
-                        "updated_at": datetime.now(timezone.utc),
-                    }
-                },
-            )
+            async with session_scope() as session:
+                result = await session.execute(select(Document).where(Document.id == doc_id_str))
+                doc = result.scalars().first()
+                if doc:
+                    doc.status = "failed"
+                    doc.error_message = "Document contains no extractable text (e.g., scanned image PDF). Please upload a text-based PDF or install Tesseract OCR on Windows."
+                    doc.updated_at = datetime.now(timezone.utc)
             return
 
-        await db.documents.update_one({"_id": doc_oid}, {"$set": {"status": "chunking", "is_ocr": is_ocr, "updated_at": datetime.now(timezone.utc)}})
+        async with session_scope() as session:
+            result = await session.execute(select(Document).where(Document.id == doc_id_str))
+            doc = result.scalars().first()
+            if doc:
+                doc.status = "chunking"
+                doc.is_ocr = is_ocr
+                doc.updated_at = datetime.now(timezone.utc)
 
         splitter = RecursiveCharacterTextSplitter(chunk_size=settings.CHUNK_SIZE, chunk_overlap=settings.CHUNK_OVERLAP)
         chunks = splitter.split_documents(pages)
 
         if not chunks:
-            await db.documents.update_one(
-                {"_id": doc_oid},
-                {
-                    "$set": {
-                        "status": "failed",
-                        "error_message": "Document contains no text chunks to index.",
-                        "updated_at": datetime.now(timezone.utc),
-                    }
-                },
-            )
+            async with session_scope() as session:
+                result = await session.execute(select(Document).where(Document.id == doc_id_str))
+                doc = result.scalars().first()
+                if doc:
+                    doc.status = "failed"
+                    doc.error_message = "Document contains no text chunks to index."
+                    doc.updated_at = datetime.now(timezone.utc)
             return
 
         for i, chunk in enumerate(chunks):
@@ -144,82 +151,264 @@ async def process_document(document_id: str, file_path: str, user_id: str):
                 "ocr": is_ocr
             })
 
-        await db.documents.update_one({"_id": doc_oid}, {"$set": {"status": "embedding", "updated_at": datetime.now(timezone.utc)}})
+        async with session_scope() as session:
+            result = await session.execute(select(Document).where(Document.id == doc_id_str))
+            doc = result.scalars().first()
+            if doc:
+                doc.status = "embedding"
+                doc.updated_at = datetime.now(timezone.utc)
 
         retriever.add_documents(user_id, chunks, document_id)
 
-        await db.documents.update_one(
-            {"_id": doc_oid},
-            {"$set": {"status": "ready", "page_count": len(pages), "is_ocr": is_ocr, "updated_at": datetime.now(timezone.utc)}}
-        )
+        async with session_scope() as session:
+            result = await session.execute(select(Document).where(Document.id == doc_id_str))
+            doc = result.scalars().first()
+            if doc:
+                doc.status = "ready"
+                doc.page_count = len(pages)
+                doc.is_ocr = is_ocr
+                doc.updated_at = datetime.now(timezone.utc)
 
     except Exception as exc:
         logger.error(f"process_document error: {exc}")
         try:
-            if ObjectId.is_valid(document_id):
-                await db.documents.update_one(
-                    {"_id": ObjectId(document_id)},
-                    {"$set": {"status": "failed", "error_message": str(exc), "updated_at": datetime.now(timezone.utc)}}
-                )
+            async with session_scope() as session:
+                result = await session.execute(select(Document).where(Document.id == document_id))
+                doc = result.scalars().first()
+                if doc:
+                    doc.status = "failed"
+                    doc.error_message = str(exc)
+                    doc.updated_at = datetime.now(timezone.utc)
         except Exception:
             pass
 
 
 async def get_documents(user_id: str) -> list:
-    db = get_database()
-    user_oid = validate_object_id(user_id, "user ID")
-    cursor = db.documents.find({"user_id": user_oid})
-    docs = await cursor.to_list(length=None)
-    return [document_response(doc) for doc in docs]
+    user_id_str = str(validate_id(user_id, "user ID"))
+    async with session_scope() as session:
+        result = await session.execute(select(Document).where(Document.user_id == user_id_str).order_by(Document.created_at.desc()))
+        docs = result.scalars().all()
+        return [document_response(doc.to_dict()) for doc in docs]
 
 
 async def get_document(document_id: str, user_id: str) -> dict:
-    db = get_database()
-    doc_oid = validate_object_id(document_id, "document ID", status_code=status.HTTP_404_NOT_FOUND, error_detail="Document not found")
-    doc = await db.documents.find_one({"_id": doc_oid})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found")
-    if str(doc["user_id"]) != user_id:
-        raise HTTPException(status_code=403, detail="Forbidden")
-    return document_response(doc)
+    doc_id_str = str(validate_id(document_id, "document ID", status_code=status.HTTP_404_NOT_FOUND, error_detail="Document not found"))
+    async with session_scope() as session:
+        result = await session.execute(select(Document).where(Document.id == doc_id_str))
+        doc = result.scalars().first()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Document not found")
+        if str(doc.user_id) != str(user_id):
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return document_response(doc.to_dict())
 
 
 async def delete_document(document_id: str, user_id: str):
-    db = get_database()
-    doc_oid = validate_object_id(document_id, "document ID", status_code=status.HTTP_404_NOT_FOUND, error_detail="Document not found")
-    doc = await db.documents.find_one({"_id": doc_oid})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found")
-    if str(doc["user_id"]) != user_id:
-        raise HTTPException(status_code=403, detail="Forbidden")
+    doc_id_str = str(validate_id(document_id, "document ID", status_code=status.HTTP_404_NOT_FOUND, error_detail="Document not found"))
+    async with session_scope() as session:
+        result = await session.execute(select(Document).where(Document.id == doc_id_str))
+        doc = result.scalars().first()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Document not found")
+        if str(doc.user_id) != str(user_id):
+            raise HTTPException(status_code=403, detail="Forbidden")
 
-    file_path = os.path.join(settings.UPLOAD_DIRECTORY, doc["filename"])
-    if os.path.exists(file_path):
-        try:
-            os.remove(file_path)
-        except OSError:
-            pass
+        file_path = os.path.join(settings.UPLOAD_DIRECTORY, doc.filename)
+        if os.path.exists(file_path):
+            try:
+                os.remove(file_path)
+            except OSError:
+                pass
 
-    retriever.delete_document_vectors(user_id, document_id)
-
-    await db.documents.delete_one({"_id": doc_oid})
+        retriever.delete_document_vectors(user_id, doc_id_str)
+        await session.delete(doc)
 
 
 async def get_document_stats(user_id: str) -> dict:
-    db = get_database()
-    user_oid = validate_object_id(user_id, "user ID")
-    docs = await db.documents.count_documents({"user_id": user_oid})
-    convs = await db.conversations.count_documents({"user_id": user_oid})
+    user_id_str = str(validate_id(user_id, "user ID"))
+    async with session_scope() as session:
+        docs_count = (await session.execute(select(func.count(Document.id)).where(Document.user_id == user_id_str))).scalar() or 0
+        convs_count = (await session.execute(select(func.count(Conversation.id)).where(Conversation.user_id == user_id_str))).scalar() or 0
 
-    conv_cursor = db.conversations.find({"user_id": user_oid}, {"_id": 1})
-    conv_ids = [c["_id"] async for c in conv_cursor]
-    msgs = await db.messages.count_documents({"conversation_id": {"$in": conv_ids}})
+        msgs_count = (await session.execute(
+            select(func.count(Message.id)).join(Conversation, Message.conversation_id == Conversation.id).where(Conversation.user_id == user_id_str)
+        )).scalar() or 0
 
-    rtasks = await db.research_tasks.count_documents({"user_id": user_oid})
+        rtasks_count = (await session.execute(select(func.count(ResearchTask.id)).where(ResearchTask.user_id == user_id_str))).scalar() or 0
 
-    return {
-        "documents": docs,
-        "conversations": convs,
-        "messages": msgs,
-        "research_tasks": rtasks
+        return {
+            "documents": docs_count,
+            "conversations": convs_count,
+            "messages": msgs_count,
+            "research_tasks": rtasks_count
+        }
+
+
+def parse_byte_range(range_header: str | None, total_size: int) -> tuple[bool, bool, int, int]:
+    """
+    Parses a single HTTP Range header string per RFC 7233 / RFC 9110.
+    Returns:
+        (is_range, is_satisfiable, start_byte, end_byte)
+    """
+    if not range_header or not isinstance(range_header, str):
+        return False, True, 0, max(0, total_size - 1)
+
+    range_header = range_header.strip()
+    if not range_header.lower().startswith("bytes="):
+        # Unsupported or malformed range unit: ignore per RFC 7233 section 3.1
+        return False, True, 0, max(0, total_size - 1)
+
+    spec = range_header[6:].strip()
+
+    # Reject multipart range requests safely by ignoring and serving full content
+    if "," in spec:
+        return False, True, 0, max(0, total_size - 1)
+
+    match = re.match(r"^(\d*)-(\d*)$", spec)
+    if not match:
+        # Malformed syntax: ignore Range header per RFC 7233 section 3.1
+        return False, True, 0, max(0, total_size - 1)
+
+    start_str, end_str = match.groups()
+
+    # Empty on both sides: "bytes=-"
+    if not start_str and not end_str:
+        return False, True, 0, max(0, total_size - 1)
+
+    if total_size <= 0:
+        return True, False, 0, 0
+
+    if start_str and end_str:
+        # Closed range: bytes=start-end
+        start = int(start_str)
+        end = int(end_str)
+        if start > end or start >= total_size:
+            return True, False, 0, 0
+        end = min(end, total_size - 1)
+        return True, True, start, end
+
+    elif start_str:
+        # Open-ended range: bytes=start-
+        start = int(start_str)
+        if start >= total_size:
+            return True, False, 0, 0
+        return True, True, start, total_size - 1
+
+    else:
+        # Suffix range: bytes=-suffix
+        suffix = int(end_str)
+        if suffix <= 0:
+            return True, False, 0, 0
+        if suffix >= total_size:
+            return True, True, 0, total_size - 1
+        return True, True, total_size - suffix, total_size - 1
+
+
+async def _stream_file_chunked(file_path: str, start: int, length: int, chunk_size: int = 64 * 1024):
+    """
+    Asynchronously streams `length` bytes from `file_path` starting at `start` offset.
+    Reads in bounded chunks (default 64KB) via asyncio.to_thread to avoid blocking the event loop.
+    Guarantees the file descriptor is closed in a finally block.
+    """
+    bytes_remaining = length
+    f = open(file_path, "rb")
+    try:
+        if start > 0:
+            await asyncio.to_thread(f.seek, start)
+        while bytes_remaining > 0:
+            read_len = min(chunk_size, bytes_remaining)
+            chunk = await asyncio.to_thread(f.read, read_len)
+            if not chunk:
+                break
+            bytes_remaining -= len(chunk)
+            yield chunk
+    finally:
+        f.close()
+
+
+async def stream_document_file(document_id: str, user_id: str, range_header: str | None = None):
+    """
+    Streams PDF file with HTTP 206 Partial Content (Range) and HTTP 200 support.
+    Enforces authentication, ownership authorization, path traversal security,
+    and memory-safe chunked streaming.
+    """
+    # 1. Validate document ID format
+    doc_id_str = str(validate_id(
+        document_id,
+        "document ID",
+        status_code=status.HTTP_400_BAD_REQUEST,
+        error_detail=f"Invalid document ID format: {document_id}"
+    ))
+
+    # 2. Lookup document in database
+    async with session_scope() as session:
+        result = await session.execute(select(Document).where(Document.id == doc_id_str))
+        doc = result.scalars().first()
+        if not doc:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+
+        # 3. Ownership / Authorization Check
+        if str(doc.user_id) != str(user_id):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
+        filename = doc.filename
+        original_filename = doc.original_filename
+
+    # 4. Safe filesystem path resolution & traversal guard
+    if not filename:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document file not found on server")
+
+    upload_dir = os.path.abspath(settings.UPLOAD_DIRECTORY)
+    safe_basename = os.path.basename(filename)
+    file_path = os.path.abspath(os.path.join(upload_dir, safe_basename))
+
+    # Path traversal protection: file must be strictly inside upload directory
+    if os.path.commonpath([upload_dir, file_path]) != upload_dir or not os.path.isfile(file_path):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document file not found on server")
+
+    total_size = os.path.getsize(file_path)
+    safe_disp_filename = re.sub(r'["\r\n]', '', original_filename or "document.pdf") or "document.pdf"
+
+    # 5. Parse and handle byte range
+    is_range, is_satisfiable, start, end = parse_byte_range(range_header, total_size)
+
+    if is_range:
+        if not is_satisfiable:
+            return Response(
+                status_code=status.HTTP_416_RANGE_NOT_SATISFIABLE,
+                headers={
+                    "Content-Range": f"bytes */{total_size}",
+                    "Accept-Ranges": "bytes",
+                },
+                content="Requested range not satisfiable",
+                media_type="text/plain",
+            )
+
+        content_length = end - start + 1
+        headers = {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": f'inline; filename="{safe_disp_filename}"',
+            "Accept-Ranges": "bytes",
+            "Content-Range": f"bytes {start}-{end}/{total_size}",
+            "Content-Length": str(content_length),
+        }
+        return StreamingResponse(
+            _stream_file_chunked(file_path, start, content_length),
+            status_code=status.HTTP_206_PARTIAL_CONTENT,
+            headers=headers,
+            media_type="application/pdf",
+        )
+
+    # Full PDF response (HTTP 200)
+    headers = {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": f'inline; filename="{safe_disp_filename}"',
+        "Accept-Ranges": "bytes",
+        "Content-Length": str(total_size),
     }
+    return StreamingResponse(
+        _stream_file_chunked(file_path, 0, total_size),
+        status_code=status.HTTP_200_OK,
+        headers=headers,
+        media_type="application/pdf",
+    )

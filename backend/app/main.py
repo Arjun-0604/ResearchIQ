@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config.settings import settings
-from app.database.mongodb import connect_db, close_db, is_database_connected
+from app.database.sqlite import init_db, close_db, is_database_connected
 
 from app.routes.auth import router as auth_router
 from app.routes.documents import router as document_router
@@ -13,8 +13,8 @@ from app.ai.reranker import init_reranker, shutdown_reranker
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Initialize MongoDB connection and verify reachability
-    await connect_db()
+    # Startup: Initialize SQLite database schema and connection
+    await init_db()
     # Phase 4: Pre-warm Cross-Encoder reranker asynchronously
     init_reranker()
     try:
@@ -22,7 +22,7 @@ async def lifespan(app: FastAPI):
     finally:
         # Phase 4: Cleanly shut down reranker worker threads
         shutdown_reranker()
-        # Shutdown: Cleanly close MongoDB connection
+        # Shutdown: Cleanly close SQLite engine
         await close_db()
 
 

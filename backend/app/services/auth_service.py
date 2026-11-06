@@ -1,46 +1,53 @@
 import os
 from datetime import datetime, timezone
 from fastapi import HTTPException, status
+from sqlalchemy import select
+
 from app.schemas.auth import RegisterRequest, LoginRequest, ChangePasswordRequest, UpdateProfileRequest
-from app.database.mongodb import get_database
+from app.database.sqlite import session_scope
+from app.database.models import User, Document
 from app.utils.security import hash_password, verify_password, create_token
 from app.models.user import user_response
 from app.config.settings import settings
-from app.utils.validation import validate_object_id
+from app.utils.validation import validate_id, validate_object_id
 from app.ai import retriever
 
 
 async def register_user(data: RegisterRequest) -> dict:
-    db = get_database()
     normalized_email = data.email.strip().lower()
-    if await db.users.find_one({"email": normalized_email}):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered")
+    async with session_scope() as session:
+        result = await session.execute(select(User).where(User.email == normalized_email))
+        existing_user = result.scalars().first()
+        if existing_user:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered")
 
-    user_doc = {
-        "name": data.name.strip(),
-        "email": normalized_email,
-        "password_hash": hash_password(data.password),
-        "created_at": datetime.now(timezone.utc)
-    }
-
-    result = await db.users.insert_one(user_doc)
-    user_doc["_id"] = result.inserted_id
-    return user_response(user_doc)
+        user = User(
+            name=data.name.strip(),
+            email=normalized_email,
+            password_hash=hash_password(data.password),
+            created_at=datetime.now(timezone.utc),
+        )
+        session.add(user)
+        await session.flush()
+        return user_response(user.to_dict())
 
 
 async def login_user(data: LoginRequest) -> dict:
-    db = get_database()
     normalized_email = data.email.strip().lower()
-    user = await db.users.find_one({"email": normalized_email})
+    async with session_scope() as session:
+        result = await session.execute(select(User).where(User.email == normalized_email))
+        user = result.scalars().first()
 
-    if not user or not verify_password(data.password, user["password_hash"]):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+        if not user or not verify_password(data.password, user.password_hash):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
 
-    access_token = create_token({"sub": str(user["_id"])})
+        user_dict = user.to_dict()
+
+    access_token = create_token({"sub": str(user_dict["id"])})
     return {
         "access_token": access_token,
         "token_type": "bearer",
-        "user": user_response(user)
+        "user": user_response(user_dict)
     }
 
 
@@ -49,62 +56,58 @@ async def get_profile(user: dict) -> dict:
 
 
 async def update_profile(user: dict, data: UpdateProfileRequest) -> dict:
+    user_id = validate_id(user.get("id") or user.get("_id"), "user ID")
     if data.name is not None:
-        db = get_database()
-        user_oid = validate_object_id(user["_id"], "user ID")
-        await db.users.update_one({"_id": user_oid}, {"$set": {"name": data.name}})
-        user["name"] = data.name
+        async with session_scope() as session:
+            result = await session.execute(select(User).where(User.id == user_id))
+            user_obj = result.scalars().first()
+            if not user_obj:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+            user_obj.name = data.name.strip()
+            user["name"] = user_obj.name
     return user_response(user)
 
 
 async def change_password(user: dict, data: ChangePasswordRequest) -> dict:
-    db = get_database()
-    user_oid = validate_object_id(user["_id"], "user ID")
-    user_doc = await db.users.find_one({"_id": user_oid})
-    if not user_doc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    user_id = validate_id(user.get("id") or user.get("_id"), "user ID")
+    async with session_scope() as session:
+        result = await session.execute(select(User).where(User.id == user_id))
+        user_doc = result.scalars().first()
+        if not user_doc:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
-    if not verify_password(data.current_password, user_doc["password_hash"]):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Incorrect current password")
+        if not verify_password(data.current_password, user_doc.password_hash):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Incorrect current password")
 
-    await db.users.update_one(
-        {"_id": user_oid},
-        {"$set": {"password_hash": hash_password(data.new_password)}}
-    )
+        user_doc.password_hash = hash_password(data.new_password)
     return {"message": "Password updated successfully"}
 
 
 async def delete_account(user: dict) -> dict:
-    db = get_database()
-    user_oid = validate_object_id(user["_id"], "user ID")
-    user_id_str = str(user_oid)
+    user_id = validate_id(user.get("id") or user.get("_id"), "user ID")
+    user_id_str = str(user_id)
 
-    # 1. Clean up stored document files from disk
-    user_docs_cursor = db.documents.find({"user_id": user_oid})
-    user_docs = await user_docs_cursor.to_list(length=None)
-    for doc in user_docs:
-        filename = doc.get("filename")
-        if filename:
-            file_path = os.path.join(settings.UPLOAD_DIRECTORY, filename)
-            if os.path.exists(file_path):
-                try:
-                    os.remove(file_path)
-                except OSError:
-                    pass
+    async with session_scope() as session:
+        # 1. Clean up stored document files from disk
+        result = await session.execute(select(Document).where(Document.user_id == user_id_str))
+        user_docs = result.scalars().all()
+        for doc in user_docs:
+            filename = doc.filename
+            if filename:
+                file_path = os.path.join(settings.UPLOAD_DIRECTORY, filename)
+                if os.path.exists(file_path):
+                    try:
+                        os.remove(file_path)
+                    except OSError:
+                        pass
 
-    # 2. Delete ChromaDB vector collection and all indexed embeddings for the user
-    retriever.delete_user_collection(user_id_str)
+        # 2. Delete ChromaDB vector collection and all indexed embeddings for the user
+        retriever.delete_user_collection(user_id_str)
 
-    # 3. Delete database records (documents, messages, conversations, research tasks, user)
-    await db.documents.delete_many({"user_id": user_oid})
-
-    conversations = await db.conversations.find({"user_id": user_oid}).to_list(length=None)
-    conv_ids = [c["_id"] for c in conversations]
-    if conv_ids:
-        await db.messages.delete_many({"conversation_id": {"$in": conv_ids}})
-    await db.conversations.delete_many({"user_id": user_oid})
-
-    await db.research_tasks.delete_many({"user_id": user_oid})
-    await db.users.delete_one({"_id": user_oid})
+        # 3. Delete user record (cascading deletes handle documents, conversations, messages, research_tasks)
+        result = await session.execute(select(User).where(User.id == user_id_str))
+        user_obj = result.scalars().first()
+        if user_obj:
+            await session.delete(user_obj)
 
     return {"message": "Account deleted successfully"}

@@ -4,10 +4,12 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional
 from fastapi import HTTPException, status
-from bson import ObjectId
-from app.database.mongodb import get_database
+from sqlalchemy import select
+
+from app.database.sqlite import session_scope
+from app.database.models import ResearchTask
 from app.ai import graph
-from app.utils.validation import validate_object_id
+from app.utils.validation import validate_id, validate_object_id
 
 logger = logging.getLogger(__name__)
 
@@ -47,10 +49,20 @@ async def _broadcast_task_event(task_id: str, event_data: dict):
             await q.put(event_data)
 
 
-async def _execute_research_job(task_id_str: str, question: str, user_id: str, document_ids: list[str]):
-    db = get_database()
-    task_oid = ObjectId(task_id_str)
+async def _update_step(task_id_str: str, step_idx: int, step_label: str):
+    try:
+        async with session_scope() as session:
+            result = await session.execute(select(ResearchTask).where(ResearchTask.id == task_id_str))
+            t = result.scalars().first()
+            if t:
+                t.step_index = step_idx
+                t.current_step = step_label
+                t.updated_at = datetime.now(timezone.utc)
+    except Exception as err:
+        logger.warning(f"Error updating step for research task {task_id_str}: {err}")
 
+
+async def _execute_research_job(task_id_str: str, question: str, user_id: str, document_ids: list[str]):
     def on_step_callback(node_name: str, node_output: dict):
         step_idx, step_label = STEP_MAPPING.get(node_name, (0, node_name))
         event = {
@@ -64,14 +76,7 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
         # Schedule broadcast on event loop
         asyncio.create_task(_broadcast_task_event(task_id_str, event))
         # Update DB async
-        asyncio.create_task(db.research_tasks.update_one(
-            {"_id": task_oid},
-            {"$set": {
-                "step_index": step_idx,
-                "current_step": step_label,
-                "updated_at": datetime.now(timezone.utc)
-            }}
-        ))
+        asyncio.create_task(_update_step(task_id_str, step_idx, step_label))
 
     try:
         res = await graph.run_research(
@@ -81,16 +86,16 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
             on_step_callback=on_step_callback
         )
         now = datetime.now(timezone.utc)
-        await db.research_tasks.update_one(
-            {"_id": task_oid},
-            {"$set": {
-                "status": "complete",
-                "step_index": 7,
-                "current_step": "Research complete",
-                "result": res,
-                "updated_at": now
-            }}
-        )
+        async with session_scope() as session:
+            result = await session.execute(select(ResearchTask).where(ResearchTask.id == task_id_str))
+            t = result.scalars().first()
+            if t:
+                t.status = "complete"
+                t.step_index = 7
+                t.current_step = "Research complete"
+                t.result = res
+                t.updated_at = now
+
         await _broadcast_task_event(task_id_str, {
             "task_id": task_id_str,
             "status": "complete",
@@ -102,14 +107,15 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
     except Exception as e:
         logger.error(f"Research task {task_id_str} failed: {e}")
         now = datetime.now(timezone.utc)
-        await db.research_tasks.update_one(
-            {"_id": task_oid},
-            {"$set": {
-                "status": "failed",
-                "error": str(e),
-                "updated_at": now
-            }}
-        )
+        async with session_scope() as session:
+            result = await session.execute(select(ResearchTask).where(ResearchTask.id == task_id_str))
+            t = result.scalars().first()
+            if t:
+                t.status = "failed"
+                t.error = str(e)
+                t.error_message = str(e)
+                t.updated_at = now
+
         await _broadcast_task_event(task_id_str, {
             "task_id": task_id_str,
             "status": "failed",
@@ -119,71 +125,61 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
 
 
 async def start_research(user_id: str, question: str, document_ids: list[str], mode: str) -> dict:
-    db = get_database()
-    now = datetime.now(timezone.utc)
-    user_oid = validate_object_id(user_id, "user ID")
+    user_id_str = str(validate_id(user_id, "user ID"))
 
     valid_doc_ids = []
     if document_ids:
         for did in document_ids:
-            valid_doc_ids.append(validate_object_id(did, "document ID", status_code=status.HTTP_400_BAD_REQUEST, error_detail=f"Invalid document ID format: {did}"))
+            valid_doc_ids.append(str(validate_id(did, "document ID", status_code=status.HTTP_400_BAD_REQUEST, error_detail=f"Invalid document ID format: {did}")))
 
-    task = {
-        "user_id": user_oid,
-        "question": question,
-        "document_ids": valid_doc_ids,
-        "mode": mode,
-        "status": "running",
-        "step_index": 0,
-        "current_step": "Query received",
-        "created_at": now,
-        "updated_at": now
-    }
+    now = datetime.now(timezone.utc)
+    async with session_scope() as session:
+        task_obj = ResearchTask(
+            user_id=user_id_str,
+            question=question,
+            document_ids=valid_doc_ids,
+            mode=mode,
+            status="running",
+            step_index=0,
+            current_step="Query received",
+            created_at=now,
+            updated_at=now
+        )
+        session.add(task_obj)
+        await session.flush()
+        task_dict = task_obj.to_dict()
 
-    result = await db.research_tasks.insert_one(task)
-    task_id = result.inserted_id
-    task_id_str = str(task_id)
+    task_id_str = task_dict["id"]
 
     # Launch research job asynchronously so real progress events stream to client
     asyncio.create_task(_execute_research_job(
         task_id_str=task_id_str,
         question=question,
-        user_id=user_id,
-        document_ids=[str(did) for did in valid_doc_ids]
+        user_id=user_id_str,
+        document_ids=valid_doc_ids
     ))
 
-    task["id"] = task_id_str
-    task["user_id"] = str(user_oid)
-    task["document_ids"] = [str(did) for did in valid_doc_ids]
-    del task["_id"]
-    return task
+    return task_dict
 
 
 async def get_research_list(user_id: str) -> list:
-    db = get_database()
-    user_oid = validate_object_id(user_id, "user ID")
-    cursor = db.research_tasks.find({"user_id": user_oid}).sort("created_at", -1)
-    tasks = await cursor.to_list(length=None)
-    res = []
-    for t in tasks:
-        t["id"] = str(t["_id"])
-        t["user_id"] = str(t["user_id"])
-        t["document_ids"] = [str(did) for did in t.get("document_ids", [])]
-        del t["_id"]
-        res.append(t)
-    return res
+    user_id_str = str(validate_id(user_id, "user ID"))
+    async with session_scope() as session:
+        result = await session.execute(
+            select(ResearchTask).where(ResearchTask.user_id == user_id_str).order_by(ResearchTask.created_at.desc())
+        )
+        tasks = result.scalars().all()
+        return [t.to_dict() for t in tasks]
 
 
 async def get_research(research_id: str, user_id: str) -> dict:
-    db = get_database()
-    task_oid = validate_object_id(research_id, "research ID", status_code=status.HTTP_404_NOT_FOUND, error_detail="Research task not found")
-    task = await db.research_tasks.find_one({"_id": task_oid})
-    if not task:
-        raise HTTPException(status_code=404, detail="Research task not found")
-    if str(task["user_id"]) != user_id:
-        raise HTTPException(status_code=403, detail="Forbidden")
-    task["id"] = str(task["_id"])
-    task["user_id"] = str(task["user_id"])
-    task["document_ids"] = [str(did) for did in task.get("document_ids", [])]
-    del task["_id"]
-    return task
+    user_id_str = str(validate_id(user_id, "user ID"))
+    task_id_str = str(validate_id(research_id, "research ID", status_code=status.HTTP_404_NOT_FOUND, error_detail="Research task not found"))
+    async with session_scope() as session:
+        result = await session.execute(select(ResearchTask).where(ResearchTask.id == task_id_str))
+        task_obj = result.scalars().first()
+        if not task_obj:
+            raise HTTPException(status_code=404, detail="Research task not found")
+        if str(task_obj.user_id) != user_id_str:
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return task_obj.to_dict()

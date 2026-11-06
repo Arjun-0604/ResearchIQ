@@ -1,7 +1,7 @@
 def conversation_response(conv: dict) -> dict:
     return {
-        "id": str(conv["_id"]),
-        "user_id": str(conv["user_id"]),
+        "id": str(conv.get("_id") or conv.get("id", "")),
+        "user_id": str(conv.get("user_id", "")),
         "title": conv.get("title"),
         "created_at": conv.get("created_at"),
         "updated_at": conv.get("updated_at")
@@ -9,8 +9,8 @@ def conversation_response(conv: dict) -> dict:
 
 def message_response(msg: dict) -> dict:
     return {
-        "id": str(msg["_id"]),
-        "conversation_id": str(msg["conversation_id"]),
+        "id": str(msg.get("_id") or msg.get("id", "")),
+        "conversation_id": str(msg.get("conversation_id", "")),
         "role": msg.get("role"),
         "content": msg.get("content"),
         "sources": msg.get("sources", []),

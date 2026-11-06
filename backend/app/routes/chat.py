@@ -3,9 +3,12 @@ import asyncio
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from starlette.responses import StreamingResponse
+from sqlalchemy import select, delete
+
 from app.utils.dependencies import get_current_user
 from app.schemas.chat import ChatRequest, RenameConversationRequest
-from app.database.mongodb import get_database
+from app.database.sqlite import session_scope
+from app.database.models import Conversation, Message, Document
 from app.models.conversation import conversation_response, message_response
 from app.ai import rag_chain
 from app.ai.llm import get_llm, handle_llm_exception, LLMError
@@ -13,52 +16,56 @@ from app.ai.rag_chain import DocumentSummaryError
 from app.ai.prompts import QA_PROMPT
 from app.ai.retriever import search, async_search
 from app.ai.citation_verifier import verify_answer_citations
-from app.utils.validation import validate_object_id
+from app.utils.validation import validate_id, validate_object_id
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
-from bson import ObjectId
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 
 @router.post("/")
 async def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
-    db = get_database()
-    user_oid = validate_object_id(user["_id"], "user ID")
-    user_id = str(user_oid)
+    user_id = str(validate_id(user.get("id") or user.get("_id"), "user ID"))
     now = datetime.now(timezone.utc)
 
     conversation_id = request.conversation_id
-    if not conversation_id:
-        title = request.message[:50]
-        conv = {
-            "user_id": user_oid,
-            "title": title,
-            "created_at": now,
-            "updated_at": now
-        }
-        res = await db.conversations.insert_one(conv)
-        conv_oid = res.inserted_id
-        conversation_id = str(conv_oid)
-    else:
-        conv_oid = validate_object_id(conversation_id, "conversation ID", status_code=404, error_detail="Conversation not found")
-        conv = await db.conversations.find_one({"_id": conv_oid})
-        if not conv or str(conv["user_id"]) != user_id:
-            raise HTTPException(status_code=403, detail="Forbidden")
+    conv_id_str = None
 
-    cursor = db.messages.find({"conversation_id": conv_oid}).sort("created_at", -1).limit(10)
-    recent_msgs = await cursor.to_list(length=10)
-    recent_msgs.reverse()
+    async with session_scope() as session:
+        if not conversation_id:
+            title = request.message[:50]
+            conv = Conversation(
+                user_id=user_id,
+                title=title,
+                created_at=now,
+                updated_at=now
+            )
+            session.add(conv)
+            await session.flush()
+            conv_id_str = conv.id
+        else:
+            conv_id_str = str(validate_id(conversation_id, "conversation ID", status_code=404, error_detail="Conversation not found"))
+            result = await session.execute(select(Conversation).where(Conversation.id == conv_id_str))
+            conv = result.scalars().first()
+            if not conv or str(conv.user_id) != user_id:
+                raise HTTPException(status_code=403, detail="Forbidden")
 
-    history = [{"role": m["role"], "content": m["content"]} for m in recent_msgs]
+        # Load last 10 messages
+        result = await session.execute(
+            select(Message).where(Message.conversation_id == conv_id_str).order_by(Message.created_at.desc()).limit(10)
+        )
+        recent_msgs = list(result.scalars().all())
+        recent_msgs.reverse()
+        history = [{"role": m.role, "content": m.content} for m in recent_msgs]
 
-    valid_document_ids = []
-    if request.document_ids:
-        for did in request.document_ids:
-            doc_oid = validate_object_id(did, "document ID", status_code=400, error_detail=f"Invalid document ID format: {did}")
-            owned_doc = await db.documents.find_one({"_id": doc_oid, "user_id": user_oid})
-            if not owned_doc:
-                raise HTTPException(status_code=404, detail=f"Document {did} not found")
-            valid_document_ids.append(str(doc_oid))
+        valid_document_ids = []
+        if request.document_ids:
+            for did in request.document_ids:
+                doc_id_clean = str(validate_id(did, "document ID", status_code=400, error_detail=f"Invalid document ID format: {did}"))
+                doc_res = await session.execute(select(Document).where(Document.id == doc_id_clean, Document.user_id == user_id))
+                owned_doc = doc_res.scalars().first()
+                if not owned_doc:
+                    raise HTTPException(status_code=404, detail=f"Document {did} not found")
+                valid_document_ids.append(doc_id_clean)
 
     try:
         answer_data = await rag_chain.ask_question(user_id, request.message, valid_document_ids, history)
@@ -71,34 +78,34 @@ async def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
     sources = answer_data.get("sources", [])
     verification = answer_data.get("verification", {})
 
-    user_msg = {
-        "conversation_id": conv_oid,
-        "role": "user",
-        "content": request.message,
-        "created_at": datetime.now(timezone.utc)
-    }
-    await db.messages.insert_one(user_msg)
+    async with session_scope() as session:
+        user_msg = Message(
+            conversation_id=conv_id_str,
+            role="user",
+            content=request.message,
+            created_at=datetime.now(timezone.utc)
+        )
+        asst_msg = Message(
+            conversation_id=conv_id_str,
+            role="assistant",
+            content=answer,
+            sources=sources,
+            verification=verification,
+            created_at=datetime.now(timezone.utc)
+        )
+        session.add(user_msg)
+        session.add(asst_msg)
 
-    asst_msg = {
-        "conversation_id": conv_oid,
-        "role": "assistant",
-        "content": answer,
-        "sources": sources,
-        "verification": verification,
-        "created_at": datetime.now(timezone.utc)
-    }
-    await db.messages.insert_one(asst_msg)
-
-    await db.conversations.update_one(
-        {"_id": conv_oid},
-        {"$set": {"updated_at": datetime.now(timezone.utc)}}
-    )
+        result = await session.execute(select(Conversation).where(Conversation.id == conv_id_str))
+        conv_obj = result.scalars().first()
+        if conv_obj:
+            conv_obj.updated_at = datetime.now(timezone.utc)
 
     return {
         "answer": answer,
         "sources": sources,
         "verification": verification,
-        "conversation_id": conversation_id
+        "conversation_id": conv_id_str
     }
 
 
@@ -107,43 +114,48 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
     """
     Server-Sent Events (SSE) streaming endpoint for real-time token delivery and citation verification.
     """
-    db = get_database()
-    user_oid = validate_object_id(user["_id"], "user ID")
-    user_id = str(user_oid)
+    user_id = str(validate_id(user.get("id") or user.get("_id"), "user ID"))
     now = datetime.now(timezone.utc)
 
     conversation_id = request.conversation_id
-    if not conversation_id:
-        title = request.message[:50]
-        conv = {
-            "user_id": user_oid,
-            "title": title,
-            "created_at": now,
-            "updated_at": now
-        }
-        res = await db.conversations.insert_one(conv)
-        conv_oid = res.inserted_id
-        conversation_id = str(conv_oid)
-    else:
-        conv_oid = validate_object_id(conversation_id, "conversation ID", status_code=404, error_detail="Conversation not found")
-        conv = await db.conversations.find_one({"_id": conv_oid})
-        if not conv or str(conv["user_id"]) != user_id:
-            raise HTTPException(status_code=403, detail="Forbidden")
+    conv_id_str = None
 
-    cursor = db.messages.find({"conversation_id": conv_oid}).sort("created_at", -1).limit(10)
-    recent_msgs = await cursor.to_list(length=10)
-    recent_msgs.reverse()
+    async with session_scope() as session:
+        if not conversation_id:
+            title = request.message[:50]
+            conv = Conversation(
+                user_id=user_id,
+                title=title,
+                created_at=now,
+                updated_at=now
+            )
+            session.add(conv)
+            await session.flush()
+            conv_id_str = conv.id
+        else:
+            conv_id_str = str(validate_id(conversation_id, "conversation ID", status_code=404, error_detail="Conversation not found"))
+            result = await session.execute(select(Conversation).where(Conversation.id == conv_id_str))
+            conv = result.scalars().first()
+            if not conv or str(conv.user_id) != user_id:
+                raise HTTPException(status_code=403, detail="Forbidden")
 
-    history = [{"role": m["role"], "content": m["content"]} for m in recent_msgs]
+        # Load last 10 messages
+        result = await session.execute(
+            select(Message).where(Message.conversation_id == conv_id_str).order_by(Message.created_at.desc()).limit(10)
+        )
+        recent_msgs = list(result.scalars().all())
+        recent_msgs.reverse()
+        history = [{"role": m.role, "content": m.content} for m in recent_msgs]
 
-    valid_document_ids = []
-    if request.document_ids:
-        for did in request.document_ids:
-            doc_oid = validate_object_id(did, "document ID", status_code=400, error_detail=f"Invalid document ID format: {did}")
-            owned_doc = await db.documents.find_one({"_id": doc_oid, "user_id": user_oid})
-            if not owned_doc:
-                raise HTTPException(status_code=404, detail=f"Document {did} not found")
-            valid_document_ids.append(str(doc_oid))
+        valid_document_ids = []
+        if request.document_ids:
+            for did in request.document_ids:
+                doc_id_clean = str(validate_id(did, "document ID", status_code=400, error_detail=f"Invalid document ID format: {did}"))
+                doc_res = await session.execute(select(Document).where(Document.id == doc_id_clean, Document.user_id == user_id))
+                owned_doc = doc_res.scalars().first()
+                if not owned_doc:
+                    raise HTTPException(status_code=404, detail=f"Document {did} not found")
+                valid_document_ids.append(doc_id_clean)
 
     # Retrieve chunks
     chunks = await async_search(user_id, request.message, k=5, document_ids=valid_document_ids)
@@ -151,6 +163,17 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
     sources = []
     unique_sources = set()
     raw_context_chunks = []
+
+    # Map doc ids to filenames
+    doc_filenames = {}
+    async with session_scope() as session:
+        for chunk in chunks:
+            doc_id = chunk.metadata.get("document_id")
+            if doc_id and str(doc_id) not in doc_filenames:
+                res = await session.execute(select(Document).where(Document.id == str(doc_id)))
+                d = res.scalars().first()
+                if d:
+                    doc_filenames[str(doc_id)] = d.original_filename
 
     for chunk in chunks:
         doc_id = chunk.metadata.get("document_id")
@@ -161,23 +184,15 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
         relevance_score = chunk.metadata.get("relevance_score", 1.0)
 
         source_key = f"{doc_id}_{page}"
-        filename = "Unknown Document"
+        filename = doc_filenames.get(str(doc_id), "Unknown Document")
         if source_key not in unique_sources:
             unique_sources.add(source_key)
-            try:
-                query_id = ObjectId(doc_id) if isinstance(doc_id, str) and ObjectId.is_valid(doc_id) else (doc_id if isinstance(doc_id, ObjectId) else None)
-                if query_id:
-                    doc_record = await db.documents.find_one({"_id": query_id})
-                    if doc_record:
-                        filename = doc_record.get("original_filename", "Unknown Document")
-            except Exception:
-                pass
-
             sources.append({
                 "document": filename,
                 "page": page,
                 "chunk_id": chunk_idx,
-                "document_id": str(doc_id),
+                "document_id": str(doc_id) if doc_id else None,
+                "passage_text": chunk.page_content,
                 "relevance_score": relevance_score
             })
 
@@ -186,6 +201,7 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
             "document": filename,
             "page": page,
             "chunk_id": chunk_idx,
+            "document_id": str(doc_id) if doc_id else None,
             "content": chunk.page_content
         })
 
@@ -203,7 +219,7 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
     async def event_generator():
         # Step 1: Send metadata event
         meta_payload = {
-            "conversation_id": conversation_id,
+            "conversation_id": conv_id_str,
             "sources": sources
         }
         yield f"event: metadata\ndata: {json.dumps(meta_payload)}\n\n"
@@ -233,28 +249,28 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
         yield f"event: verification\ndata: {json.dumps(verification_data)}\n\n"
 
         # Step 4: Persist to DB
-        user_msg = {
-            "conversation_id": conv_oid,
-            "role": "user",
-            "content": request.message,
-            "created_at": datetime.now(timezone.utc)
-        }
-        await db.messages.insert_one(user_msg)
+        async with session_scope() as session:
+            user_msg = Message(
+                conversation_id=conv_id_str,
+                role="user",
+                content=request.message,
+                created_at=datetime.now(timezone.utc)
+            )
+            asst_msg = Message(
+                conversation_id=conv_id_str,
+                role="assistant",
+                content=final_text,
+                sources=sources,
+                verification=verification_data,
+                created_at=datetime.now(timezone.utc)
+            )
+            session.add(user_msg)
+            session.add(asst_msg)
 
-        asst_msg = {
-            "conversation_id": conv_oid,
-            "role": "assistant",
-            "content": final_text,
-            "sources": sources,
-            "verification": verification_data,
-            "created_at": datetime.now(timezone.utc)
-        }
-        await db.messages.insert_one(asst_msg)
-
-        await db.conversations.update_one(
-            {"_id": conv_oid},
-            {"$set": {"updated_at": datetime.now(timezone.utc)}}
-        )
+            res = await session.execute(select(Conversation).where(Conversation.id == conv_id_str))
+            c = res.scalars().first()
+            if c:
+                c.updated_at = datetime.now(timezone.utc)
 
         yield f"event: done\ndata: {json.dumps({'status': 'complete'})}\n\n"
 
@@ -263,55 +279,59 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
 
 @router.get("/conversations")
 async def get_conversations(user: dict = Depends(get_current_user)):
-    db = get_database()
-    user_oid = validate_object_id(user["_id"], "user ID")
-    cursor = db.conversations.find({"user_id": user_oid}).sort("updated_at", -1)
-    convs = await cursor.to_list(length=None)
-    return [conversation_response(c) for c in convs]
+    user_id = str(validate_id(user.get("id") or user.get("_id"), "user ID"))
+    async with session_scope() as session:
+        result = await session.execute(
+            select(Conversation).where(Conversation.user_id == user_id).order_by(Conversation.updated_at.desc())
+        )
+        convs = result.scalars().all()
+        return [conversation_response(c.to_dict()) for c in convs]
 
 
 @router.get("/conversations/{conversation_id}")
 async def get_conversation(conversation_id: str, user: dict = Depends(get_current_user)):
-    db = get_database()
-    user_id = str(user["_id"])
-    conv_oid = validate_object_id(conversation_id, "conversation ID", status_code=404, error_detail="Conversation not found")
-    conv = await db.conversations.find_one({"_id": conv_oid})
-    if not conv or str(conv["user_id"]) != user_id:
-        raise HTTPException(status_code=404, detail="Conversation not found")
+    user_id = str(validate_id(user.get("id") or user.get("_id"), "user ID"))
+    conv_id_str = str(validate_id(conversation_id, "conversation ID", status_code=404, error_detail="Conversation not found"))
+    async with session_scope() as session:
+        result = await session.execute(select(Conversation).where(Conversation.id == conv_id_str))
+        conv = result.scalars().first()
+        if not conv or str(conv.user_id) != user_id:
+            raise HTTPException(status_code=404, detail="Conversation not found")
 
-    cursor = db.messages.find({"conversation_id": conv_oid}).sort("created_at", 1)
-    msgs = await cursor.to_list(length=None)
+        msg_result = await session.execute(
+            select(Message).where(Message.conversation_id == conv_id_str).order_by(Message.created_at.asc())
+        )
+        msgs = msg_result.scalars().all()
 
-    res = conversation_response(conv)
-    res["messages"] = [message_response(m) for m in msgs]
-    return res
+        res = conversation_response(conv.to_dict())
+        res["messages"] = [message_response(m.to_dict()) for m in msgs]
+        return res
 
 
 @router.put("/conversations/{conversation_id}")
 async def rename_conversation(conversation_id: str, request: RenameConversationRequest, user: dict = Depends(get_current_user)):
-    db = get_database()
-    user_id = str(user["_id"])
-    conv_oid = validate_object_id(conversation_id, "conversation ID", status_code=404, error_detail="Conversation not found")
-    conv = await db.conversations.find_one({"_id": conv_oid})
-    if not conv or str(conv["user_id"]) != user_id:
-        raise HTTPException(status_code=404, detail="Conversation not found")
+    user_id = str(validate_id(user.get("id") or user.get("_id"), "user ID"))
+    conv_id_str = str(validate_id(conversation_id, "conversation ID", status_code=404, error_detail="Conversation not found"))
+    async with session_scope() as session:
+        result = await session.execute(select(Conversation).where(Conversation.id == conv_id_str))
+        conv = result.scalars().first()
+        if not conv or str(conv.user_id) != user_id:
+            raise HTTPException(status_code=404, detail="Conversation not found")
 
-    await db.conversations.update_one(
-        {"_id": conv_oid},
-        {"$set": {"title": request.title, "updated_at": datetime.now(timezone.utc)}}
-    )
+        conv.title = request.title
+        conv.updated_at = datetime.now(timezone.utc)
     return {"success": True}
 
 
 @router.delete("/conversations/{conversation_id}")
 async def delete_conversation(conversation_id: str, user: dict = Depends(get_current_user)):
-    db = get_database()
-    user_id = str(user["_id"])
-    conv_oid = validate_object_id(conversation_id, "conversation ID", status_code=404, error_detail="Conversation not found")
-    conv = await db.conversations.find_one({"_id": conv_oid})
-    if not conv or str(conv["user_id"]) != user_id:
-        raise HTTPException(status_code=404, detail="Conversation not found")
+    user_id = str(validate_id(user.get("id") or user.get("_id"), "user ID"))
+    conv_id_str = str(validate_id(conversation_id, "conversation ID", status_code=404, error_detail="Conversation not found"))
+    async with session_scope() as session:
+        result = await session.execute(select(Conversation).where(Conversation.id == conv_id_str))
+        conv = result.scalars().first()
+        if not conv or str(conv.user_id) != user_id:
+            raise HTTPException(status_code=404, detail="Conversation not found")
 
-    await db.messages.delete_many({"conversation_id": conv_oid})
-    await db.conversations.delete_one({"_id": conv_oid})
+        await session.delete(conv)
     return {"success": True}

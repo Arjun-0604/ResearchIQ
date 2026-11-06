@@ -1,11 +1,14 @@
-from fastapi import APIRouter, Depends, UploadFile, File, Query, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, Query, HTTPException, Request
+from sqlalchemy import select
+
 from app.utils.dependencies import get_current_user
 from app.services import document_service
 from app.schemas.document import CompareRequest
 from app.ai import rag_chain
 from app.ai.rag_chain import DocumentSummaryError, LLMError
-from app.database.mongodb import get_database
-from app.utils.validation import validate_object_id
+from app.database.sqlite import session_scope
+from app.database.models import Document
+from app.utils.validation import validate_id, validate_object_id
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
@@ -17,7 +20,7 @@ async def upload(file: UploadFile = File(...), user: dict = Depends(get_current_
 
 @router.get("/")
 async def get_all(search: str = Query(None), user: dict = Depends(get_current_user)):
-    user_id = str(user["_id"])
+    user_id = str(user.get("id") or user.get("_id"))
     docs = await document_service.get_documents(user_id)
     if search:
         docs = [d for d in docs if search.lower() in (d.get("original_filename") or "").lower()]
@@ -26,46 +29,63 @@ async def get_all(search: str = Query(None), user: dict = Depends(get_current_us
 
 @router.get("/stats")
 async def get_stats(user: dict = Depends(get_current_user)):
-    return await document_service.get_document_stats(str(user["_id"]))
+    user_id = str(user.get("id") or user.get("_id"))
+    return await document_service.get_document_stats(user_id)
 
 
 @router.get("/{document_id}")
 async def get_one(document_id: str, user: dict = Depends(get_current_user)):
-    return await document_service.get_document(document_id, str(user["_id"]))
+    user_id = str(user.get("id") or user.get("_id"))
+    return await document_service.get_document(document_id, user_id)
+
+
+@router.get("/{document_id}/file")
+async def get_file(document_id: str, request: Request, user: dict = Depends(get_current_user)):
+    user_id = str(user.get("id") or user.get("_id"))
+    range_header = request.headers.get("range")
+    return await document_service.stream_document_file(
+        document_id=document_id,
+        user_id=user_id,
+        range_header=range_header
+    )
 
 
 @router.delete("/{document_id}")
 async def delete(document_id: str, user: dict = Depends(get_current_user)):
-    await document_service.delete_document(document_id, str(user["_id"]))
+    user_id = str(user.get("id") or user.get("_id"))
+    await document_service.delete_document(document_id, user_id)
     return {"success": True}
 
 
 @router.post("/{document_id}/summarize")
 async def summarize(document_id: str, user: dict = Depends(get_current_user)):
-    doc_oid = validate_object_id(document_id, "document ID", status_code=404, error_detail="Document not found")
-    await document_service.get_document(str(doc_oid), str(user["_id"]))
+    user_id = str(user.get("id") or user.get("_id"))
+    doc_id_clean = str(validate_id(document_id, "document ID", status_code=404, error_detail="Document not found"))
+    await document_service.get_document(doc_id_clean, user_id)
     try:
-        summary = await rag_chain.summarize_document(str(user["_id"]), str(doc_oid))
+        summary = await rag_chain.summarize_document(user_id, doc_id_clean)
     except DocumentSummaryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to generate summary: {str(exc)}")
 
-    db = get_database()
-    await db.documents.update_one(
-        {"_id": doc_oid},
-        {"$set": {"summary": summary}}
-    )
+    async with session_scope() as session:
+        result = await session.execute(select(Document).where(Document.id == doc_id_clean))
+        doc = result.scalars().first()
+        if doc:
+            doc.summary = summary
+
     return summary
 
 
 @router.post("/compare")
 async def compare(request: CompareRequest, user: dict = Depends(get_current_user)):
+    user_id = str(user.get("id") or user.get("_id"))
     for doc_id in request.document_ids:
-        doc_oid = validate_object_id(doc_id, "document ID", status_code=400, error_detail=f"Invalid document ID format: {doc_id}")
-        await document_service.get_document(str(doc_oid), str(user["_id"]))
+        doc_id_clean = str(validate_id(doc_id, "document ID", status_code=400, error_detail=f"Invalid document ID format: {doc_id}"))
+        await document_service.get_document(doc_id_clean, user_id)
     try:
-        comparison = await rag_chain.compare_documents(str(user["_id"]), request.document_ids)
+        comparison = await rag_chain.compare_documents(user_id, request.document_ids)
         return comparison
     except LLMError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message)

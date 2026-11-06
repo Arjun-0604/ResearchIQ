@@ -1,7 +1,7 @@
 def document_response(doc: dict) -> dict:
     return {
-        "id": str(doc["_id"]),
-        "user_id": str(doc["user_id"]),
+        "id": str(doc.get("_id") or doc.get("id", "")),
+        "user_id": str(doc.get("user_id", "")),
         "filename": doc.get("filename"),
         "original_filename": doc.get("original_filename"),
         "file_size": doc.get("file_size"),

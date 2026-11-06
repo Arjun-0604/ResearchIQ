@@ -103,6 +103,40 @@ class TestCitationVerifier(unittest.TestCase):
         self.assertEqual(result["claims"][0]["status"], "unsupported")
         self.assertLessEqual(result["claims"][0]["confidence"], 0.40)
 
+    def test_citation_verification_enriches_document_and_chunk_metadata(self):
+        doc_id = "6724a1b2c3d4e5f678901234"
+        chunk_idx = 4
+        passage = "Transformer models utilize self-attention mechanisms to compute contextual representations across sequences."
+        evidence = [{
+            "document": "attention_is_all_you_need.pdf",
+            "page": 3,
+            "chunk_id": chunk_idx,
+            "document_id": doc_id,
+            "content": passage
+        }]
+        answer = "Transformer models utilize self-attention mechanisms to compute contextual representations."
+        result = verify_answer_citations(answer, sources=[], context_chunks=evidence)
+        self.assertTrue(result["verified"])
+        self.assertEqual(len(result["claims"]), 1)
+        claim = result["claims"][0]
+        self.assertEqual(claim["status"], "supported")
+        self.assertEqual(claim["document_id"], doc_id)
+        self.assertEqual(claim["chunk_id"], chunk_idx)
+        self.assertEqual(claim["passage_text"], passage)
+        self.assertEqual(claim["source_page"], 3)
+        self.assertEqual(claim["source_document"], "attention_is_all_you_need.pdf")
+
+    def test_unsupported_claim_has_null_enriched_citation_metadata(self):
+        answer = "This assertion has no evidence whatsoever in the document knowledge base."
+        result = verify_answer_citations(answer, sources=[])
+        self.assertFalse(result["verified"])
+        self.assertEqual(len(result["claims"]), 1)
+        claim = result["claims"][0]
+        self.assertEqual(claim["status"], "unsupported")
+        self.assertIsNone(claim["document_id"])
+        self.assertIsNone(claim["chunk_id"])
+        self.assertIsNone(claim["passage_text"])
+
 
 if __name__ == "__main__":
     unittest.main()

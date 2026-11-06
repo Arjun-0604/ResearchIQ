@@ -2,13 +2,14 @@ import json
 import random
 import logging
 from typing import Optional, Any
-from bson import ObjectId
+from sqlalchemy import select
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 from app.ai.llm import get_llm, handle_llm_exception, LLMError
 from app.ai.retriever import search, async_search, get_vectorstore
 from app.ai.prompts import QA_PROMPT, CHUNK_SUMMARY_PROMPT, FINAL_SUMMARY_PROMPT, COMPARISON_PROMPT
 from app.ai.citation_verifier import verify_answer_citations
-from app.database.mongodb import get_database
+from app.database.sqlite import session_scope
+from app.database.models import Document
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +46,18 @@ async def ask_question(
     unique_sources = set()
     raw_context_chunks = []
 
-    db = get_database()
+    doc_filenames = {}
+    async with session_scope() as session:
+        for chunk in chunks:
+            doc_id = chunk.metadata.get("document_id")
+            if doc_id and str(doc_id) not in doc_filenames:
+                try:
+                    res = await session.execute(select(Document).where(Document.id == str(doc_id)))
+                    d = res.scalars().first()
+                    if d:
+                        doc_filenames[str(doc_id)] = d.original_filename
+                except Exception as e:
+                    logger.warning(f"Failed to lookup document filename: {e}")
 
     for chunk in chunks:
         doc_id = chunk.metadata.get("document_id")
@@ -56,23 +68,15 @@ async def ask_question(
         relevance_score = chunk.metadata.get("relevance_score", 1.0)
 
         source_key = f"{doc_id}_{page}"
-        filename = "Unknown Document"
+        filename = doc_filenames.get(str(doc_id), "Unknown Document") if doc_id else "Unknown Document"
         if source_key not in unique_sources:
             unique_sources.add(source_key)
-            try:
-                query_id = ObjectId(doc_id) if isinstance(doc_id, str) and ObjectId.is_valid(doc_id) else (doc_id if isinstance(doc_id, ObjectId) else None)
-                if query_id:
-                    doc_record = await db.documents.find_one({"_id": query_id})
-                    if doc_record:
-                        filename = doc_record.get("original_filename", "Unknown Document")
-            except Exception as e:
-                logger.warning(f"Failed to lookup document filename: {e}")
-
             sources.append({
                 "document": filename,
                 "page": page,
                 "chunk_id": chunk_idx,
-                "document_id": str(doc_id),
+                "document_id": str(doc_id) if doc_id else None,
+                "passage_text": chunk.page_content,
                 "relevance_score": relevance_score
             })
 
@@ -81,6 +85,7 @@ async def ask_question(
             "document": filename,
             "page": page,
             "chunk_id": chunk_idx,
+            "document_id": str(doc_id) if doc_id else None,
             "content": chunk.page_content
         })
 

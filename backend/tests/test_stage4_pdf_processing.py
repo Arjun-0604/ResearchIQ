@@ -2,10 +2,11 @@ import os
 import pytest
 import asyncio
 from uuid import uuid4
-from bson import ObjectId
 from fastapi import UploadFile, HTTPException
+from sqlalchemy import select
 
-from app.database.mongodb import get_database, connect_db, close_db
+from app.database.sqlite import init_db, session_scope
+from app.database.models import User, Document as DBMDocument
 from app.services import document_service
 from app.ai import retriever
 
@@ -13,19 +14,26 @@ from app.ai import retriever
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "fixtures", "pdfs")
 
 
-@pytest.fixture(autouse=True)
-async def setup_db_connection():
-    await connect_db()
-    yield
-    await close_db()
+async def _create_test_user(user_id: str | None = None, email: str | None = None) -> dict:
+    uid = user_id or uuid4().hex
+    uemail = email or f"user_{uid[:8]}@example.com"
+    async with session_scope() as session:
+        user = User(
+            id=uid,
+            name="Test User",
+            email=uemail,
+            password_hash="testpasshash"
+        )
+        session.add(user)
+    return {"_id": uid, "id": uid, "email": uemail}
 
 
 @pytest.mark.anyio
 async def test_stage4_normal_text_pdf_processing():
     """Verify upload, text extraction, chunking, embedding, and vector storage for standard PDF."""
-    db = get_database()
-    user_id = str(ObjectId())
-    user = {"_id": user_id, "email": f"test_pdf_{uuid4().hex[:6]}@example.com"}
+    await init_db(force_reconnect=True)
+    user = await _create_test_user(email=f"test_pdf_{uuid4().hex[:6]}@example.com")
+    user_id = user["id"]
 
     pdf_path = os.path.join(FIXTURES_DIR, "sample_research.pdf")
     assert os.path.exists(pdf_path), "sample_research.pdf must exist"
@@ -51,9 +59,13 @@ async def test_stage4_normal_text_pdf_processing():
     start_time = asyncio.get_event_loop().time()
     processed_doc = None
     while asyncio.get_event_loop().time() - start_time < max_wait:
-        processed_doc = await db.documents.find_one({"_id": ObjectId(doc_id)})
-        if processed_doc and processed_doc.get("status") in ("ready", "failed"):
-            break
+        async with session_scope() as session:
+            res = await session.execute(select(DBMDocument).where(DBMDocument.id == doc_id))
+            d = res.scalars().first()
+            if d:
+                processed_doc = d.to_dict()
+                if processed_doc.get("status") in ("ready", "failed"):
+                    break
         await asyncio.sleep(0.5)
 
     assert processed_doc is not None
@@ -74,9 +86,9 @@ async def test_stage4_normal_text_pdf_processing():
 @pytest.mark.anyio
 async def test_stage4_multipage_pdf_page_number_tracking():
     """Verify page number tracking across multiple pages (1-based indexing)."""
-    db = get_database()
-    user_id = str(ObjectId())
-    user = {"_id": user_id}
+    await init_db(force_reconnect=True)
+    user = await _create_test_user()
+    user_id = user["id"]
 
     pdf_path = os.path.join(FIXTURES_DIR, "multipage_report.pdf")
     with open(pdf_path, "rb") as f:
@@ -89,12 +101,18 @@ async def test_stage4_multipage_pdf_page_number_tracking():
     doc_id = resp["id"]
 
     # Wait for completion
+    doc = None
     for _ in range(30):
-        doc = await db.documents.find_one({"_id": ObjectId(doc_id)})
-        if doc and doc.get("status") in ("ready", "failed"):
-            break
+        async with session_scope() as session:
+            res = await session.execute(select(DBMDocument).where(DBMDocument.id == doc_id))
+            d = res.scalars().first()
+            if d:
+                doc = d.to_dict()
+                if doc.get("status") in ("ready", "failed"):
+                    break
         await asyncio.sleep(0.5)
 
+    assert doc is not None
     assert doc["status"] == "ready"
     assert doc["page_count"] == 3
 
@@ -114,9 +132,9 @@ async def test_stage4_multipage_pdf_page_number_tracking():
 @pytest.mark.anyio
 async def test_stage4_tabular_pdf_extraction():
     """Verify extraction of structured tabular content."""
-    db = get_database()
-    user_id = str(ObjectId())
-    user = {"_id": user_id}
+    await init_db(force_reconnect=True)
+    user = await _create_test_user()
+    user_id = user["id"]
 
     pdf_path = os.path.join(FIXTURES_DIR, "table_benchmark.pdf")
     with open(pdf_path, "rb") as f:
@@ -128,12 +146,18 @@ async def test_stage4_tabular_pdf_extraction():
     resp = await document_service.upload_document(upload_file, user)
     doc_id = resp["id"]
 
+    doc = None
     for _ in range(30):
-        doc = await db.documents.find_one({"_id": ObjectId(doc_id)})
-        if doc and doc.get("status") in ("ready", "failed"):
-            break
+        async with session_scope() as session:
+            res = await session.execute(select(DBMDocument).where(DBMDocument.id == doc_id))
+            d = res.scalars().first()
+            if d:
+                doc = d.to_dict()
+                if doc.get("status") in ("ready", "failed"):
+                    break
         await asyncio.sleep(0.5)
 
+    assert doc is not None
     assert doc["status"] == "ready"
     table_chunks = retriever.search(user_id=user_id, query="Dense-Only Retriever Latency", k=2, document_ids=[doc_id])
     assert len(table_chunks) > 0
@@ -146,7 +170,8 @@ async def test_stage4_tabular_pdf_extraction():
 @pytest.mark.anyio
 async def test_stage4_invalid_and_corrupted_pdf_handling():
     """Verify graceful error handling on corrupt PDFs and non-PDF file extension."""
-    user = {"_id": str(ObjectId())}
+    await init_db(force_reconnect=True)
+    user = await _create_test_user()
 
     # 1. Non-PDF extension rejection
     bad_ext_file = UploadFile(filename="test.txt", file=None)
@@ -165,14 +190,19 @@ async def test_stage4_invalid_and_corrupted_pdf_handling():
     resp = await document_service.upload_document(upload_file, user)
     doc_id = resp["id"]
 
-    db = get_database()
+    doc = None
     for _ in range(30):
-        doc = await db.documents.find_one({"_id": ObjectId(doc_id)})
-        if doc and doc.get("status") in ("ready", "failed"):
-            break
+        async with session_scope() as session:
+            res = await session.execute(select(DBMDocument).where(DBMDocument.id == doc_id))
+            d = res.scalars().first()
+            if d:
+                doc = d.to_dict()
+                if doc.get("status") in ("ready", "failed"):
+                    break
         await asyncio.sleep(0.5)
 
     # Corrupt PDF must transition to failed status with an error message
+    assert doc is not None
     assert doc["status"] == "failed"
     assert "error_message" in doc
 
@@ -183,9 +213,9 @@ async def test_stage4_invalid_and_corrupted_pdf_handling():
 @pytest.mark.anyio
 async def test_stage4_cross_user_document_access_isolation():
     """Verify that User B cannot read or delete User A's document."""
-    db = get_database()
-    user_a = {"_id": str(ObjectId())}
-    user_b = {"_id": str(ObjectId())}
+    await init_db(force_reconnect=True)
+    user_a = await _create_test_user()
+    user_b = await _create_test_user()
 
     pdf_path = os.path.join(FIXTURES_DIR, "sample_research.pdf")
     with open(pdf_path, "rb") as f:

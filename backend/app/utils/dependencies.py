@@ -8,10 +8,12 @@ module used in the test suite (see ``backend/tests/mock_env.py``).
 
 import fastapi
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy import select
 
 from app.utils.security import decode_token
-from app.database.mongodb import get_database
-from app.utils.validation import validate_object_id
+from app.database.sqlite import session_scope
+from app.database.models import User
+from app.utils.validation import validate_id, validate_object_id
 
 # Security scheme for bearer token validation (used via FastAPI Depends).
 security_scheme = HTTPBearer(auto_error=False)
@@ -45,22 +47,24 @@ async def get_current_user(
     payload = decode_token(token)
     user_id = payload.get("sub")
 
-    user_oid = validate_object_id(
+    user_id_val = validate_id(
         user_id,
         field_name="user ID",
         status_code=fastapi.status.HTTP_401_UNAUTHORIZED,
         error_detail="Invalid token payload",
     )
 
-    db = get_database()
-    user = await db.users.find_one({"_id": user_oid})
+    async with session_scope() as session:
+        result = await session.execute(select(User).where(User.id == str(user_id_val)))
+        user_obj = result.scalars().first()
 
-    if not user:
-        raise fastapi.HTTPException(
-            status_code=fastapi.status.HTTP_401_UNAUTHORIZED,
-            detail="User not found",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        if not user_obj:
+            raise fastapi.HTTPException(
+                status_code=fastapi.status.HTTP_401_UNAUTHORIZED,
+                detail="User not found",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
 
-    user.pop("password_hash", None)
-    return user
+        user_dict = user_obj.to_dict()
+
+    return user_dict

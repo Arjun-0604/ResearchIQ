@@ -118,6 +118,7 @@ def verify_answer_citations(
                 "document": c.get("document", "Unknown"),
                 "page": 1 if p == 0 else p,
                 "chunk_id": c.get("chunk_id", 0),
+                "document_id": c.get("document_id"),
                 "content": c.get("content", "")
             })
     elif sources:
@@ -127,7 +128,8 @@ def verify_answer_citations(
                 "document": s.get("document", "Unknown"),
                 "page": 1 if p == 0 else p,
                 "chunk_id": s.get("chunk_id", 0),
-                "content": s.get("content") or s.get("text", "")
+                "document_id": s.get("document_id"),
+                "content": s.get("content") or s.get("passage_text") or s.get("text", "")
             })
 
     # If no evidence chunks exist at all
@@ -138,7 +140,10 @@ def verify_answer_citations(
                 "claim": c,
                 "status": "unsupported",
                 "confidence": 0.0,
-                "best_match": None
+                "best_match": None,
+                "document_id": None,
+                "chunk_id": None,
+                "passage_text": None
             })
         return {
             "verified": False,
@@ -227,13 +232,17 @@ def verify_answer_citations(
             status = "unsupported"
             unsupported_cnt += 1
 
+        matched_passage = matched_ev.get("content", "")
         claim_results.append({
             "claim": claim,
             "status": status,
             "confidence": round(float(best_score), 3),
             "source_document": matched_ev.get("document", "Unknown"),
             "source_page": matched_page,
-            "source_excerpt": (matched_ev.get("content", ""))[:150] + ("..." if len(matched_ev.get("content", "")) > 150 else "")
+            "source_excerpt": (matched_passage)[:150] + ("..." if len(matched_passage) > 150 else ""),
+            "document_id": str(matched_ev.get("document_id")) if matched_ev.get("document_id") else None,
+            "chunk_id": matched_ev.get("chunk_id"),
+            "passage_text": matched_passage if matched_passage else None
         })
 
     total = len(claims)

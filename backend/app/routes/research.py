@@ -17,8 +17,9 @@ router = APIRouter(prefix="/api/research", tags=["research"])
 
 @router.post("/")
 async def start_research(request: ResearchRequest, user: dict = Depends(get_current_user)):
+    user_id = str(user.get("id") or user.get("_id"))
     return await research_service.start_research(
-        str(user["_id"]),
+        user_id,
         request.question,
         request.document_ids,
         request.mode
@@ -27,12 +28,14 @@ async def start_research(request: ResearchRequest, user: dict = Depends(get_curr
 
 @router.get("/")
 async def get_research_list(user: dict = Depends(get_current_user)):
-    return await research_service.get_research_list(str(user["_id"]))
+    user_id = str(user.get("id") or user.get("_id"))
+    return await research_service.get_research_list(user_id)
 
 
 @router.get("/{research_id}")
 async def get_research(research_id: str, user: dict = Depends(get_current_user)):
-    return await research_service.get_research(research_id, str(user["_id"]))
+    user_id = str(user.get("id") or user.get("_id"))
+    return await research_service.get_research(research_id, user_id)
 
 
 @router.get("/{research_id}/events")
@@ -40,7 +43,7 @@ async def get_research_events(research_id: str, user: dict = Depends(get_current
     """
     Server-Sent Events (SSE) streaming endpoint delivering real-time task progress steps and completion.
     """
-    user_id = str(user["_id"])
+    user_id = str(user.get("id") or user.get("_id"))
     task = await research_service.get_research(research_id, user_id)
 
     async def event_generator():

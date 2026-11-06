@@ -5,6 +5,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _env_path = Path(__file__).resolve().parent.parent.parent / ".env"
 
 class Settings(BaseSettings):
+    DATA_DIRECTORY: str = "./data"
+    DATABASE_URL: str = "sqlite+aiosqlite:///./data/researchiq.db"
     MONGO_URI: str = "mongodb://localhost:27017"
     DATABASE_NAME: str = "research_agent"
     JWT_SECRET: str = "change_this_secret"

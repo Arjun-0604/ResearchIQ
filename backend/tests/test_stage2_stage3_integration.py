@@ -2,12 +2,13 @@ import asyncio
 import pytest
 import time
 from uuid import uuid4
-from bson import ObjectId
 from datetime import datetime, timezone, timedelta
 from jose import jwt, JWTError
+from sqlalchemy import select
 
 from app.config.settings import settings
-from app.database.mongodb import get_database, connect_db, close_db, is_database_connected
+from app.database.sqlite import init_db, session_scope, is_database_connected
+from app.database.models import User
 from app.services.auth_service import register_user, login_user, get_profile
 from app.utils.security import decode_token, create_token
 from app.schemas.auth import RegisterRequest, LoginRequest
@@ -15,40 +16,48 @@ from app.ai.retriever import get_vectorstore
 from langchain_core.documents import Document
 
 
-@pytest.fixture(autouse=True)
-async def setup_db_connection():
-    # Ensure database connection is established in the active test event loop
-    await connect_db()
-    yield
-    await close_db()
-
-
 @pytest.mark.anyio
 async def test_stage2_database_connectivity_and_operations():
-    """Stage 2: Verify MongoDB connection, CRUD operations, indexing, and error handling."""
+    """Stage 2: Verify SQLite connection, CRUD operations, and error handling."""
+    await init_db(force_reconnect=True)
     assert is_database_connected() is True, "Database must be connected"
-    db = get_database()
-    assert db is not None, "MongoDB instance must be initialized"
 
-    # Test isolated write and read
-    test_collection = db["test_phase2_isolated"]
+    # Test isolated write and read with SQLite ORM
     unique_marker = f"phase2_test_{uuid4().hex}"
-    doc = {"marker": unique_marker, "created_at": datetime.now(timezone.utc), "value": 42}
-    
-    insert_res = await test_collection.insert_one(doc)
-    assert insert_res.inserted_id is not None
+    test_email = f"{unique_marker}@example.com"
 
-    found = await test_collection.find_one({"marker": unique_marker})
-    assert found is not None
-    assert found["value"] == 42
+    async with session_scope() as session:
+        user = User(
+            name="SQLite Test User",
+            email=test_email,
+            password_hash="testhash123",
+            created_at=datetime.now(timezone.utc)
+        )
+        session.add(user)
+        await session.flush()
+        user_id = user.id
 
-    # Update operation
-    update_res = await test_collection.update_one({"marker": unique_marker}, {"$set": {"value": 84}})
-    assert update_res.modified_count == 1
+    async with session_scope() as session:
+        result = await session.execute(select(User).where(User.id == user_id))
+        found = result.scalars().first()
+        assert found is not None
+        assert found.email == test_email
 
-    # Cleanup test doc
-    delete_res = await test_collection.delete_one({"marker": unique_marker})
-    assert delete_res.deleted_count == 1
+        # Update operation
+        found.name = "Updated Test User"
+
+    async with session_scope() as session:
+        result = await session.execute(select(User).where(User.id == user_id))
+        updated = result.scalars().first()
+        assert updated is not None
+        assert updated.name == "Updated Test User"
+
+        # Cleanup test doc
+        await session.delete(updated)
+
+    async with session_scope() as session:
+        result = await session.execute(select(User).where(User.id == user_id))
+        assert result.scalars().first() is None
 
 
 @pytest.mark.anyio
@@ -83,7 +92,6 @@ async def test_stage2_chromadb_user_isolated_vectorstore():
 @pytest.mark.anyio
 async def test_stage3_authentication_and_jwt_security():
     """Stage 3: Verify registration, login, token generation, rejection of tampered/expired tokens."""
-    db = get_database()
     test_email = f"qa_test_{uuid4().hex[:8]}@example.com"
     test_password = "SecurePassword123!"
     full_name = "QA Integration Tester"
@@ -111,7 +119,12 @@ async def test_stage3_authentication_and_jwt_security():
     decoded = jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM])
     assert decoded["sub"] == user_a_id
 
-    user_doc = await db.users.find_one({"_id": ObjectId(user_a_id)})
+    async with session_scope() as session:
+        result = await session.execute(select(User).where(User.id == user_a_id))
+        user_obj = result.scalars().first()
+        assert user_obj is not None
+        user_doc = user_obj.to_dict()
+
     profile = await get_profile(user_doc)
     assert profile["email"] == test_email.lower()
 
@@ -133,4 +146,8 @@ async def test_stage3_authentication_and_jwt_security():
     assert exc_info.value.status_code == 401
 
     # Cleanup test user
-    await db.users.delete_one({"_id": ObjectId(user_a_id)})
+    async with session_scope() as session:
+        result = await session.execute(select(User).where(User.id == user_a_id))
+        u = result.scalars().first()
+        if u:
+            await session.delete(u)

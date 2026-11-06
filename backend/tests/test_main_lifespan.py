@@ -15,11 +15,11 @@ from app import main
 
 class TestMainLifespan(unittest.TestCase):
     @patch("app.main.close_db", new_callable=AsyncMock)
-    @patch("app.main.connect_db", new_callable=AsyncMock)
-    def test_lifespan_startup_and_shutdown(self, mock_connect, mock_close):
+    @patch("app.main.init_db", new_callable=AsyncMock)
+    def test_lifespan_startup_and_shutdown(self, mock_init, mock_close):
         async def run_lifespan():
             async with main.lifespan(main.app):
-                mock_connect.assert_called_once()
+                mock_init.assert_called_once()
                 mock_close.assert_not_called()
             mock_close.assert_called_once()
 
