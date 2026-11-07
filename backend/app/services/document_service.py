@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from fastapi import UploadFile, HTTPException, status, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select, func
-from langchain_community.document_loaders import PyPDFLoader
+from pypdf import PdfReader
 from langchain_core.documents import Document as LCDocument
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
@@ -23,15 +23,18 @@ logger = logging.getLogger(__name__)
 
 def _extract_text_with_ocr_fallback(file_path: str) -> tuple[list[LCDocument], bool]:
     """
-    Attempts standard PDF text extraction via PyPDFLoader first.
+    Attempts standard PDF text extraction via pypdf.PdfReader first.
     If 0 or insufficient text is found (scanned PDF), attempts OCR fallback if pytesseract is available.
     Returns (pages, is_ocr_used).
     """
     pages = []
     try:
-        pages = PyPDFLoader(file_path).load()
+        reader = PdfReader(file_path)
+        for idx, page in enumerate(reader.pages):
+            text = page.extract_text() or ""
+            pages.append(LCDocument(page_content=text, metadata={"page": idx, "source": file_path, "total_pages": len(reader.pages)}))
     except Exception as e:
-        logger.warning(f"PyPDFLoader failed on {file_path}: {e}")
+        logger.warning(f"PdfReader failed on {file_path}: {e}")
 
     total_text = sum(len(p.page_content.strip()) for p in pages) if pages else 0
 
@@ -59,14 +62,22 @@ def _extract_text_with_ocr_fallback(file_path: str) -> tuple[list[LCDocument], b
 
 
 async def upload_document(file: UploadFile, user: dict) -> dict:
-    if not file.filename.lower().endswith(".pdf"):
+    raw_filename = file.filename or ""
+    clean_filename = os.path.basename(raw_filename.replace("\\", "/"))
+    if not clean_filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported")
 
     content = await file.read()
+    if not content or len(content) < 4:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty or corrupted")
+
+    if not content.startswith(b"%PDF"):
+        raise HTTPException(status_code=400, detail="Invalid PDF format: missing %PDF header signature")
+
     if len(content) > settings.MAX_FILE_SIZE:
         raise HTTPException(status_code=400, detail="File too large")
 
-    unique_filename = f"{uuid4().hex}_{file.filename}"
+    unique_filename = f"{uuid4().hex}_{clean_filename}"
     os.makedirs(settings.UPLOAD_DIRECTORY, exist_ok=True)
     file_path = os.path.join(settings.UPLOAD_DIRECTORY, unique_filename)
 

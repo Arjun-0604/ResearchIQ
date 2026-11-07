@@ -86,11 +86,12 @@ async def async_web_search(query: str, max_results: int = 5) -> list[dict[str, A
         return results[:max_results]
 
     except Exception as exc:
-        logger.warning(f"DuckDuckGo search failed for query '{clean_q}': {exc}")
+        safe_exc_msg = re.sub(r'(?i)(api[_-]?key|secret|token)[\s=:\'"]+([a-zA-Z0-9_\-]+)', r'\1=***REDACTED***', str(exc))
+        logger.warning(f"DuckDuckGo search failed for query '{clean_q}': {safe_exc_msg}")
         return [{
             "title": "Web Search Unavailable",
             "url": "",
-            "snippet": f"External web search could not be executed: {str(exc)}",
+            "snippet": "External web search service is temporarily unavailable. Proceeding with internal documents only.",
             "source_type": "web"
         }]
 

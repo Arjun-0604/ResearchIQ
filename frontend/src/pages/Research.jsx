@@ -108,6 +108,42 @@ export const Research = () => {
   ]
   const [currentStepIndex, setCurrentStepIndex] = useState(0)
 
+  const attachSSEListener = (taskId) => {
+    setRunning(true)
+    researchService.listenEvents(
+      taskId,
+      (event) => {
+        if (event.step_index !== undefined) {
+          setCurrentStepIndex(Math.min(steps.length - 1, Math.max(0, event.step_index - 1)))
+        }
+        if (event.result) {
+          setActiveTask((prev) => ({ ...(prev || {}), ...event, result: event.result }))
+        }
+        if (event.status === 'failed' && event.error) {
+          toast.error(`Research failed: ${event.error}`)
+          setRunning(false)
+        }
+      },
+      async () => {
+        try {
+          const finalTask = await researchService.get(taskId)
+          setActiveTask(finalTask)
+          setTasks((prev) => [finalTask, ...prev.filter((t) => t.id !== taskId)])
+          setCurrentStepIndex(steps.length - 1)
+          toast.success('Research synthesis completed!')
+        } catch {
+          // ignore
+        } finally {
+          setRunning(false)
+        }
+      },
+      (err) => {
+        toast.error(err.message || 'Disconnected from research event stream.')
+        setRunning(false)
+      }
+    )
+  }
+
   useEffect(() => {
     const initData = async () => {
       try {
@@ -119,6 +155,10 @@ export const Research = () => {
         setTasks(taskList)
         if (taskList.length > 0) {
           setActiveTask(taskList[0])
+          // Auto-resume live SSE connection if most recent task is currently running
+          if (taskList[0].status === 'running') {
+            attachSSEListener(taskList[0].id)
+          }
         }
       } catch {
         toast.error('Failed to load research data.')
@@ -154,38 +194,7 @@ export const Research = () => {
       })
 
       // Real-time backend-driven progress via SSE
-      researchService.listenEvents(
-        res.id,
-        (event) => {
-          if (event.step_index !== undefined) {
-            setCurrentStepIndex(Math.min(steps.length - 1, Math.max(0, event.step_index - 1)))
-          }
-          if (event.result) {
-            setActiveTask((prev) => ({ ...(prev || {}), ...event, result: event.result }))
-          }
-          if (event.status === 'failed' && event.error) {
-            toast.error(`Research failed: ${event.error}`)
-            setRunning(false)
-          }
-        },
-        async () => {
-          try {
-            const finalTask = await researchService.get(res.id)
-            setActiveTask(finalTask)
-            setTasks((prev) => [finalTask, ...prev.filter((t) => t.id !== res.id)])
-            setCurrentStepIndex(steps.length - 1)
-            toast.success('Research synthesis completed!')
-          } catch {
-            // ignore
-          } finally {
-            setRunning(false)
-          }
-        },
-        (err) => {
-          toast.error(err.message || 'Disconnected from research event stream.')
-          setRunning(false)
-        }
-      )
+      attachSSEListener(res.id)
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Failed to start research task.')
       setRunning(false)
@@ -267,6 +276,14 @@ export const Research = () => {
                   ))
                 )}
               </div>
+              {selectedDocIds.length === 0 && (
+                <div className="mt-2 p-2.5 rounded-xl bg-blue-50/70 border border-blue-200/60 text-[11px] text-blue-800 leading-relaxed">
+                  <span className="font-semibold">Notice:</span>{' '}
+                  {mode === 'deep'
+                    ? 'No specific documents selected. Deep mode will retrieve evidence exclusively from live web search.'
+                    : 'No specific documents selected. Document mode will query across all indexed documents in your knowledge base.'}
+                </div>
+              )}
             </div>
 
             {/* Mode & Action */}

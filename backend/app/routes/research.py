@@ -89,7 +89,7 @@ async def export_research(
     """
     Exports a completed research dossier into PDF, DOCX, or Markdown format.
     """
-    user_id = str(user["_id"])
+    user_id = str(user.get("id") or user.get("_id"))
     task = await research_service.get_research(research_id, user_id)
 
     if not task:

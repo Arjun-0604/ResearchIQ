@@ -9,6 +9,7 @@ from app.routes.documents import router as document_router
 from app.routes.chat import router as chat_router
 from app.routes.research import router as research_router
 from app.ai.reranker import init_reranker, shutdown_reranker
+from app.middleware.security import SecurityHeadersMiddleware, RateLimiterMiddleware
 
 
 @asynccontextmanager
@@ -33,6 +34,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RateLimiterMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,

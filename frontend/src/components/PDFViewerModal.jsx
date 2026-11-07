@@ -39,10 +39,13 @@ export const PDFViewerModal = ({
   const canvasRef = useRef(null)
   const containerRef = useRef(null)
   const renderTaskRef = useRef(null)
+  const modalRef = useRef(null)
+  const previousActiveElementRef = useRef(null)
 
   const [pdfDoc, setPdfDoc] = useState(null)
   const [totalPages, setTotalPages] = useState(0)
   const [currentPage, setCurrentPage] = useState(initialPage || 1)
+  const [pageInputValue, setPageInputValue] = useState(String(initialPage || 1))
   const [scale, setScale] = useState(1.25)
   const [loading, setLoading] = useState(true)
   const [rendering, setRendering] = useState(false)
@@ -53,10 +56,39 @@ export const PDFViewerModal = ({
   // Synchronize initial page on opening
   useEffect(() => {
     if (isOpen) {
-      setCurrentPage(initialPage > 0 ? initialPage : 1)
+      const p = initialPage > 0 ? initialPage : 1
+      setCurrentPage(p)
+      setPageInputValue(String(p))
       setError(null)
     }
   }, [isOpen, initialPage, documentId])
+
+  // Sync page input display when currentPage changes
+  useEffect(() => {
+    setPageInputValue(String(currentPage))
+  }, [currentPage])
+
+  // Accessibility: Focus trap setup and active element restoration
+  useEffect(() => {
+    if (isOpen) {
+      previousActiveElementRef.current = document.activeElement
+
+      const timer = setTimeout(() => {
+        if (modalRef.current) {
+          const focusable = modalRef.current.querySelectorAll(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+          if (focusable.length > 0) {
+            focusable[0].focus()
+          }
+        }
+      }, 50)
+
+      return () => clearTimeout(timer)
+    } else if (previousActiveElementRef.current && typeof previousActiveElementRef.current.focus === 'function') {
+      previousActiveElementRef.current.focus()
+    }
+  }, [isOpen])
 
   // Fetch document arrayBuffer and load PDF.js document
   useEffect(() => {
@@ -245,7 +277,7 @@ export const PDFViewerModal = ({
     }
   }, [pdfDoc, currentPage, scale, passageText, anchorPhrase, totalPages])
 
-  // Handle keyboard navigation
+  // Handle keyboard navigation & focus trapping
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (!isOpen) return
@@ -255,6 +287,28 @@ export const PDFViewerModal = ({
         setCurrentPage((prev) => prev - 1)
       } else if (e.key === 'ArrowRight' && currentPage < totalPages) {
         setCurrentPage((prev) => prev + 1)
+      } else if (e.key === 'Tab' && modalRef.current) {
+        const focusable = Array.from(
+          modalRef.current.querySelectorAll(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        )
+        if (focusable.length === 0) return
+
+        const firstElement = focusable[0]
+        const lastElement = focusable[focusable.length - 1]
+
+        if (e.shiftKey) {
+          if (document.activeElement === firstElement) {
+            e.preventDefault()
+            lastElement.focus()
+          }
+        } else {
+          if (document.activeElement === lastElement) {
+            e.preventDefault()
+            firstElement.focus()
+          }
+        }
       }
     }
 
@@ -270,6 +324,15 @@ export const PDFViewerModal = ({
 
   const handleNextPage = () => {
     if (currentPage < totalPages) setCurrentPage((p) => p + 1)
+  }
+
+  const handlePageJumpSubmit = () => {
+    const parsed = parseInt(pageInputValue, 10)
+    if (!isNaN(parsed) && parsed >= 1 && parsed <= (totalPages || 1)) {
+      setCurrentPage(parsed)
+    } else {
+      setPageInputValue(String(currentPage))
+    }
   }
 
   const handleZoomIn = () => {
@@ -303,7 +366,14 @@ export const PDFViewerModal = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/80 backdrop-blur-sm animate-in fade-in duration-200">
+    <div
+      ref={modalRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pdf-viewer-title"
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/80 backdrop-blur-sm animate-in fade-in duration-200 outline-none"
+    >
       <div className="relative w-full max-w-7xl h-[94vh] bg-slate-900 rounded-3xl border border-slate-800 shadow-2xl flex flex-col overflow-hidden">
         {/* Top Control Bar */}
         <div className="h-16 px-6 bg-slate-950/80 border-b border-slate-800 flex items-center justify-between gap-4 flex-shrink-0">
@@ -313,7 +383,7 @@ export const PDFViewerModal = ({
               <FileText className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-slate-100 truncate" title={documentTitle}>
+              <h3 id="pdf-viewer-title" className="text-sm font-semibold text-slate-100 truncate" title={documentTitle}>
                 {documentTitle || 'Document Viewer'}
               </h3>
               <p className="text-[11px] text-slate-400 flex items-center gap-2">
@@ -337,18 +407,36 @@ export const PDFViewerModal = ({
                 disabled={currentPage <= 1 || loading}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 disabled:opacity-30 transition-colors"
                 title="Previous Page (Left Arrow)"
+                aria-label="Previous Page"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <span className="px-2 text-xs font-semibold text-slate-300">
-                {currentPage} / {totalPages || 1}
-              </span>
+              <div className="flex items-center gap-1 px-1 text-xs font-semibold text-slate-300">
+                <input
+                  type="number"
+                  min={1}
+                  max={totalPages || 1}
+                  value={pageInputValue}
+                  onChange={(e) => setPageInputValue(e.target.value)}
+                  onBlur={handlePageJumpSubmit}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      handlePageJumpSubmit()
+                    }
+                  }}
+                  aria-label="Jump to page"
+                  className="w-12 text-center bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                />
+                <span className="text-slate-400">/ {totalPages || 1}</span>
+              </div>
               <button
                 type="button"
                 onClick={handleNextPage}
                 disabled={currentPage >= totalPages || loading}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 disabled:opacity-30 transition-colors"
                 title="Next Page (Right Arrow)"
+                aria-label="Next Page"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -361,6 +449,7 @@ export const PDFViewerModal = ({
                 disabled={scale <= 0.75 || loading}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 disabled:opacity-30 transition-colors"
                 title="Zoom Out"
+                aria-label="Zoom Out"
               >
                 <ZoomOut className="w-4 h-4" />
               </button>
@@ -369,6 +458,7 @@ export const PDFViewerModal = ({
                 onClick={handleResetZoom}
                 className="px-2 text-xs font-semibold text-slate-300 hover:text-white"
                 title="Reset Zoom to 125%"
+                aria-label="Reset Zoom"
               >
                 {Math.round(scale * 100)}%
               </button>
@@ -378,6 +468,7 @@ export const PDFViewerModal = ({
                 disabled={scale >= 2.5 || loading}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 disabled:opacity-30 transition-colors"
                 title="Zoom In"
+                aria-label="Zoom In"
               >
                 <ZoomIn className="w-4 h-4" />
               </button>
@@ -387,6 +478,7 @@ export const PDFViewerModal = ({
                 disabled={loading}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 disabled:opacity-30 transition-colors"
                 title="Fit to Width"
+                aria-label="Fit to Width"
               >
                 <Maximize2 className="w-4 h-4" />
               </button>
@@ -397,6 +489,7 @@ export const PDFViewerModal = ({
               onClick={onClose}
               className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-slate-200 transition-colors"
               title="Close Viewer (Escape)"
+              aria-label="Close Viewer"
             >
               <X className="w-4 h-4" />
             </button>

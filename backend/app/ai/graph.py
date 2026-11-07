@@ -150,7 +150,9 @@ async def retrieve_documents(state: ResearchState) -> dict[str, Any]:
     if doc_ids:
         try:
             async with session_scope() as session:
-                res = await session.execute(select(Document).where(Document.id.in_(doc_ids)))
+                res = await session.execute(
+                    select(Document).where(Document.id.in_(doc_ids), Document.user_id == user_id)
+                )
                 for d in res.scalars().all():
                     doc_name_map[str(d.id)] = d.original_filename
         except Exception as exc:

@@ -7,7 +7,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 
 from app.database.sqlite import session_scope
-from app.database.models import ResearchTask
+from app.database.models import ResearchTask, Document
 from app.ai import graph
 from app.utils.validation import validate_id, validate_object_id
 
@@ -146,8 +146,14 @@ async def start_research(user_id: str, question: str, document_ids: list[str], m
 
     valid_doc_ids = []
     if document_ids:
-        for did in document_ids:
-            valid_doc_ids.append(str(validate_id(did, "document ID", status_code=status.HTTP_400_BAD_REQUEST, error_detail=f"Invalid document ID format: {did}")))
+        async with session_scope() as session:
+            for did in document_ids:
+                clean_id = str(validate_id(did, "document ID", status_code=status.HTTP_400_BAD_REQUEST, error_detail=f"Invalid document ID format: {did}"))
+                res = await session.execute(select(Document).where(Document.id == clean_id, Document.user_id == user_id_str))
+                owned_doc = res.scalars().first()
+                if not owned_doc:
+                    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Document {did} not found")
+                valid_doc_ids.append(clean_id)
 
     now = datetime.now(timezone.utc)
     async with session_scope() as session:

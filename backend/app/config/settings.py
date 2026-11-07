@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     RERANKER_MAX_CANDIDATES: int = 50
     NLI_ENABLED: bool = True
     NLI_MODEL: str = "cross-encoder/nli-deberta-v3-small"
+    # Security: Rate Limiting
+    RATE_LIMIT_ENABLED: bool = True
     # Accept a list or a comma‑separated string for CORS origins
     CORS_ORIGINS: Union[List[str], str] = (
         "http://localhost:5173,http://127.0.0.1:5173,"

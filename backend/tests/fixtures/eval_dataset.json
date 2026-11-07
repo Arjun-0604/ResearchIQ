@@ -1,0 +1,183 @@
+{
+  "benchmark_name": "ResearchIQ RAG & Citation Provenance Golden Evaluation Dataset",
+  "version": "1.0.0",
+  "total_samples": 16,
+  "samples": [
+    {
+      "id": "eval-001",
+      "category": "technical",
+      "question": "What is the computational complexity of standard self-attention with respect to sequence length N?",
+      "context": "Standard multi-head self-attention computes dot products across all pairs of positions, leading to an O(N^2 * d) computational complexity and memory footprint for sequence length N with hidden dimension d.",
+      "ground_truth": "Standard self-attention has a computational complexity of O(N^2 * d) with sequence length N.",
+      "expected_facts": ["O(N^2 * d)", "computational complexity", "sequence length N"],
+      "source_document": "Transformer_Architecture_Guide.pdf",
+      "expected_page": 4,
+      "query_type": "direct_factual"
+    },
+    {
+      "id": "eval-002",
+      "category": "technical",
+      "question": "How does FlashAttention optimize GPU memory hierarchy during self-attention computation?",
+      "context": "FlashAttention uses tiling to load blocks of keys, queries, and values from high-bandwidth GPU HBM into fast on-chip SRAM, computing softmax normalization incrementally without materializing the full N x N attention matrix.",
+      "ground_truth": "FlashAttention avoids materializing the full N x N matrix in HBM by tiling blocks into fast SRAM and computing softmax incrementally.",
+      "expected_facts": ["tiling", "on-chip SRAM", "without materializing the full N x N attention matrix", "GPU HBM"],
+      "source_document": "GPU_Acceleration_Manual.pdf",
+      "expected_page": 9,
+      "query_type": "technical_explanation"
+    },
+    {
+      "id": "eval-003",
+      "category": "financial",
+      "question": "What was the reported Q3 net revenue and Year-over-Year growth percentage for Cloud Services?",
+      "context": "In Q3 2024, Cloud Services generated net revenue of $14.2 billion, representing a 28.5% Year-over-Year expansion compared to $11.05 billion in Q3 2023. Operating margins expanded by 340 basis points to 31.2%.",
+      "ground_truth": "Cloud Services reported net revenue of $14.2 billion in Q3 2024, representing 28.5% Year-over-Year growth.",
+      "expected_facts": ["$14.2 billion", "28.5%", "Year-over-Year", "Q3 2024"],
+      "source_document": "Q3_2024_Financial_Statements.pdf",
+      "expected_page": 2,
+      "query_type": "numerical"
+    },
+    {
+      "id": "eval-004",
+      "category": "financial",
+      "question": "What was the total enterprise operating expenditure in fiscal year 2024?",
+      "context": "Total operating expenses for FY2024 reached $8.65 billion, driven by $4.2 billion in Research and Development, $2.9 billion in Sales and Marketing, and $1.55 billion in General and Administrative costs.",
+      "ground_truth": "Total enterprise operating expenditure for FY2024 was $8.65 billion, including $4.2 billion in R&D and $2.9 billion in S&M.",
+      "expected_facts": ["$8.65 billion", "$4.2 billion", "$2.9 billion", "$1.55 billion"],
+      "source_document": "Annual_Report_2024.pdf",
+      "expected_page": 11,
+      "query_type": "numerical"
+    },
+    {
+      "id": "eval-005",
+      "category": "financial",
+      "question": "Did the company repurchase shares during the second quarter?",
+      "context": "During the second quarter of 2024, the board authorized and executed share repurchases totaling $3.5 billion at an average execution price of $184.20 per share.",
+      "ground_truth": "Yes, the company executed share repurchases of $3.5 billion at an average price of $184.20 per share in Q2 2024.",
+      "expected_facts": ["$3.5 billion", "$184.20 per share", "second quarter of 2024"],
+      "source_document": "Capital_Allocation_Q2.pdf",
+      "expected_page": 5,
+      "query_type": "direct_factual"
+    },
+    {
+      "id": "eval-006",
+      "category": "policy",
+      "question": "What is the mandatory data retention duration for audit log archives under the Compliance Policy?",
+      "context": "Section 4.2 states that all system access, authentication, and administrative audit logs must be archived in immutable write-once-read-many (WORM) storage for a minimum mandatory retention period of 7 years.",
+      "ground_truth": "Audit logs must be retained in immutable WORM storage for a minimum of 7 years.",
+      "expected_facts": ["7 years", "(WORM) storage", "Section 4.2", "audit logs"],
+      "source_document": "Enterprise_Compliance_Policy.pdf",
+      "expected_page": 14,
+      "query_type": "compliance_policy"
+    },
+    {
+      "id": "eval-007",
+      "category": "policy",
+      "question": "What are the required notification timelines for critical cybersecurity incidents under the incident response plan?",
+      "context": "Critical severity security incidents impacting customer data must be reported to the Chief Information Security Officer within 1 hour of confirmation, and affected customers must be formally notified within 72 hours per regulatory requirements.",
+      "ground_truth": "Critical incidents must be reported to the CISO within 1 hour, and affected customers must be notified within 72 hours.",
+      "expected_facts": ["1 hour", "72 hours", "Chief Information Security Officer", "critical severity"],
+      "source_document": "Incident_Response_Plan_v3.pdf",
+      "expected_page": 7,
+      "query_type": "compliance_policy"
+    },
+    {
+      "id": "eval-008",
+      "category": "research",
+      "question": "What specific temperature threshold triggers phase transition in the synthesized superconductor sample?",
+      "context": "Magnetometry measurements confirmed a sharp superconducting phase transition at a critical onset temperature Tc of 89.4 Kelvin under ambient pressure, accompanied by full Meissner expulsion.",
+      "ground_truth": "The superconducting phase transition occurs at a critical onset temperature Tc of 89.4 Kelvin under ambient pressure.",
+      "expected_facts": ["89.4 Kelvin", "Tc", "ambient pressure", "Meissner expulsion"],
+      "source_document": "Superconductivity_Letters.pdf",
+      "expected_page": 3,
+      "query_type": "scientific_factual"
+    },
+    {
+      "id": "eval-009",
+      "category": "research",
+      "question": "How does the proposed algorithm maintain gradient stability across 100 deep layers?",
+      "context": "Gradient stability across 100 deep residual blocks is achieved by integrating scaled Pre-Layer Normalization and a dynamic residual damping factor gamma initialized to 0.1, preventing vanishing and exploding gradients.",
+      "ground_truth": "Gradient stability is maintained using scaled Pre-Layer Normalization and a dynamic residual damping factor gamma initialized to 0.1.",
+      "expected_facts": ["Pre-Layer Normalization", "damping factor gamma", "0.1", "100 deep residual blocks"],
+      "source_document": "Deep_Networks_Stability.pdf",
+      "expected_page": 6,
+      "query_type": "technical_explanation"
+    },
+    {
+      "id": "eval-010",
+      "category": "multi_hop",
+      "question": "What caused the secondary latency spike after the failover database cluster was promoted?",
+      "context": "Following the primary database crash at 14:02 UTC, the standby replica was promoted at 14:04 UTC. However, because the replica's buffer pool cache was cold, cache miss rates jumped to 84%, saturating NVMe I/O and causing a secondary 450ms p99 latency spike lasting 18 minutes.",
+      "ground_truth": "The secondary latency spike of 450ms was caused by cold buffer pool caches on the newly promoted replica, which led to an 84% cache miss rate and NVMe I/O saturation.",
+      "expected_facts": ["buffer pool cache was cold", "cache miss rates jumped to 84%", "saturating NVMe I/O", "450ms p99 latency spike"],
+      "source_document": "Postmortem_Incident_441.pdf",
+      "expected_page": 2,
+      "query_type": "multi_hop"
+    },
+    {
+      "id": "eval-011",
+      "category": "multi_hop",
+      "question": "Which component in the ingestion pipeline became the throughput bottleneck when batch size was doubled?",
+      "context": "When ingestion batch size increased from 500 to 1,000 documents, chunking CPU throughput remained adequate at 1,200 docs/sec. However, embedding vector generation on the single GPU saturated at 620 docs/sec, creating a 3,800 document queue backlog in Redis within 10 minutes.",
+      "ground_truth": "Embedding vector generation on the single GPU became the bottleneck, saturating at 620 docs/sec and causing a 3,800 document queue backlog.",
+      "expected_facts": ["embedding vector generation", "620 docs/sec", "GPU saturated", "3,800 document queue backlog"],
+      "source_document": "Pipeline_Scaling_Analysis.pdf",
+      "expected_page": 8,
+      "query_type": "multi_hop"
+    },
+    {
+      "id": "eval-012",
+      "category": "insufficient_evidence",
+      "question": "What is the expected release date and pricing tier for the upcoming Version 4.0 software release?",
+      "context": "This document outlines current architectural specifications for Version 3.2. Ongoing research on asynchronous queues is progressing in laboratory branches, with architectural review meetings scheduled bi-weekly.",
+      "ground_truth": "The provided documents do not contain information regarding the release date or pricing tiers for Version 4.0.",
+      "expected_facts": ["insufficient information", "not mentioned", "Version 4.0 not covered"],
+      "source_document": "Architecture_Roadmap_v3.pdf",
+      "expected_page": 1,
+      "query_type": "unanswerable_refusal"
+    },
+    {
+      "id": "eval-013",
+      "category": "insufficient_evidence",
+      "question": "Who was appointed as the new Chief Financial Officer in November 2024?",
+      "context": "Corporate governance updates recorded attendance for the Q3 audit committee meeting held on October 12, 2024. The board approved regular dividend payments of $0.45 per share.",
+      "ground_truth": "The provided document does not mention the appointment of a Chief Financial Officer in November 2024.",
+      "expected_facts": ["insufficient information", "not found", "CFO appointment not mentioned"],
+      "source_document": "Governance_Minutes_Oct2024.pdf",
+      "expected_page": 3,
+      "query_type": "unanswerable_refusal"
+    },
+    {
+      "id": "eval-014",
+      "category": "business",
+      "question": "What is the guaranteed service uptime SLA and financial penalty credit for enterprise tier customers?",
+      "context": "Enterprise tier Service Level Agreements guarantee 99.99% monthly availability. If monthly uptime drops below 99.95%, affected customers are eligible for a 15% billing credit; drops below 99.0% trigger a 30% service credit.",
+      "ground_truth": "The Enterprise SLA guarantees 99.99% uptime, with a 15% billing credit if availability falls below 99.95%, and 30% if below 99.0%.",
+      "expected_facts": ["99.99%", "99.95%", "15% billing credit", "30% service credit"],
+      "source_document": "Master_Services_Agreement.pdf",
+      "expected_page": 5,
+      "query_type": "numerical"
+    },
+    {
+      "id": "eval-015",
+      "category": "contradictory",
+      "question": "What is the reported battery endurance under heavy video rendering load according to the engineering tests?",
+      "context": "Lab bench testing on prototype A registered 4.2 hours of continuous 4K rendering before battery exhaustion. Subsequent thermal throttling evaluations on prototype B under high ambient temperature (35C) observed battery life diminishing to 2.8 hours.",
+      "ground_truth": "Battery endurance varies depending on thermal conditions: prototype A achieved 4.2 hours at standard conditions, whereas prototype B under high ambient temperature dropped to 2.8 hours.",
+      "expected_facts": ["4.2 hours", "2.8 hours", "high ambient temperature", "prototype A"],
+      "source_document": "Hardware_Evaluation_Notes.pdf",
+      "expected_page": 7,
+      "query_type": "comparative_contradiction"
+    },
+    {
+      "id": "eval-016",
+      "category": "technical",
+      "question": "What consensus protocol and maximum fault tolerance does the distributed ledger employ?",
+      "context": "The distributed ledger implementation uses a Byzantine Fault Tolerant (PBFT) consensus protocol with 21 validator nodes, capable of tolerating up to f = 6 malicious or unreachable nodes where 3f + 1 <= 21.",
+      "ground_truth": "The system utilizes Practical Byzantine Fault Tolerance (PBFT) with 21 validator nodes, tolerating up to 6 Byzantine faults.",
+      "expected_facts": ["PBFT", "Byzantine Fault Tolerant", "21 validator nodes", "tolerating up to f = 6"],
+      "source_document": "Distributed_Ledger_Spec.pdf",
+      "expected_page": 1,
+      "query_type": "technical_factual"
+    }
+  ]
+}
