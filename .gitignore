@@ -40,6 +40,9 @@ venv/
 
 # SQLite database (Phase 4.2 — never commit the database file)
 backend/data/
+*.db
+*.sqlite
+*.sqlite3
 
 # Build and test artifacts
 *.log

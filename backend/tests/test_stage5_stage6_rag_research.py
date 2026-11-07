@@ -30,7 +30,14 @@ async def _create_test_user(user_id: str | None = None, email: str | None = None
     return {"_id": uid, "id": uid, "email": uemail}
 
 
+RUN_LIVE_LLM_TESTS = os.getenv("RESEARCHIQ_RUN_LIVE_LLM_TESTS", "").lower() in ("1", "true", "yes")
+
+
 @pytest.mark.anyio
+@pytest.mark.skipif(
+    not RUN_LIVE_LLM_TESTS,
+    reason="Live OpenRouter integration test requires valid credentials and available quota. Opt-in via RESEARCHIQ_RUN_LIVE_LLM_TESTS=1.",
+)
 async def test_stage5_rag_retrieval_and_answer_quality():
     """Stage 5: Test retrieval ranking, answer accuracy, citations, and hallucination verification."""
     await init_db(force_reconnect=True)

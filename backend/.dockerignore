@@ -1,0 +1,31 @@
+# Virtual environment & caches
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local data & state (mounted via persistent volumes)
+data/
+uploads/
+chroma_db/
+*.db
+*.sqlite
+*.sqlite3
+*.pdf
+
+# Secrets (provided via container environment variables)
+.env
+.env.*
+!.env.example
+*.bak
+
+# IDE & logs
+.idea/
+.vscode/
+*.swp
+*.log

@@ -1,0 +1,49 @@
+# Git & CI
+.git
+.gitignore
+.github
+
+# Python & Virtual Environments
+venv/
+.venv/
+backend/venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node.js & Frontend build artifacts
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+.vite/
+
+# Databases, Vectors & File Uploads (Never bake state into container images)
+backend/data/
+data/
+backend/uploads/
+uploads/
+backend/chroma_db/
+chroma_db/
+*.db
+*.sqlite
+*.sqlite3
+*.pdf
+
+# Environment Secrets
+.env
+.env.*
+!.env.example
+*.bak
+
+# Documentation & IDE
+docs/
+.idea/
+.vscode/
+*.swp
+*.log

@@ -1,404 +1,296 @@
-# 🔬 Enterprise AI Document Research Assistant
+# 🔬 ResearchIQ — AI Research Document Agent
 
 <div align="center">
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688?logo=fastapi&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![LangGraph](https://img.shields.io/badge/LangGraph-0.2-FF6F00?logo=langchain&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-WAL_Mode-003B57?logo=sqlite&logoColor=white)
 ![ChromaDB](https://img.shields.io/badge/ChromaDB-Vector_Store-FF6B35)
-![Tests](https://img.shields.io/badge/Tests-93%2F93_passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-135%2F135_passing-brightgreen)
+![Playwright](https://img.shields.io/badge/E2E-12%2F12_Playwright-2EAD33?logo=playwright&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-blue)
 
-**An end-to-end intelligent document analysis and autonomous research platform.**  
-Upload PDFs → Index semantically → Query with citations → Summarize → Research autonomously.
+**An enterprise-grade, agentic document intelligence and autonomous research platform.**<br/>
+Upload PDFs → Hybrid Retrieval (Dense + Lexical) → Cross-Encoder NLI Reranking → Claim-Level Citation Verification → Visual PDF Provenance → Autonomous Multi-Step LangGraph Research.
 
-[Features](#-features) · [Architecture](#-architecture) · [Quick Start](#-quick-start) · [API Reference](#-api-reference) · [Docker](#-docker-deployment) · [Tests](#-testing)
+[Features](#-key-features) · [Architecture](#-system-architecture) · [Deep Technical Pillars](#-deep-technical-pillars) · [Evaluation](#-rag-evaluation--benchmarking) · [Quick Start](#-quick-start) · [Docker Deployment](#-docker-deployment) · [Verification & Tests](#-testing--quality-assurance)
 
 </div>
 
 ---
 
-## ✨ Features
+## 🎯 Problem Statement
 
-| Feature | Description |
-|---|---|
-| 📄 **PDF Upload & OCR** | Automated text extraction with automatic OCR fallback for scanned documents |
-| 🔍 **Hybrid RAG Q&A** | 70% dense cosine + 30% lexical n-gram retrieval with deduplication and score thresholding |
-| 📝 **Citation Verification** | Evidence-based claim verification with confidence scores per sentence (supported / partially supported / unsupported) |
-| 🗺️ **Map-Reduce Summarization** | Batch summarization that handles documents far exceeding LLM context windows |
-| 🔬 **LangGraph Research Agent** | Multi-step autonomous research with conditional routing, web search (Tavily), evidence aggregation, and hallucination guards |
-| ⚡ **Real-Time SSE Streaming** | Token-by-token chat streaming and live research progress events via Server-Sent Events |
-| 📊 **Document Comparison** | Cross-document comparative analysis identifying themes, discrepancies, and structural differences |
-| 💬 **Conversation Memory** | Persistent multi-turn chat history linked to document workspaces |
-| 📥 **Multi-Format Export** | One-click export of research dossiers to publication-quality PDF, Word (DOCX), and Markdown |
-| 🔒 **Secure Authentication** | JWT (HS256) stateless auth with bcrypt password hashing and per-user data isolation |
-| 🐳 **Docker Ready** | Backend and frontend Dockerfiles with `docker-compose.yml` for one-command deployment |
+Traditional enterprise document search relies on basic keyword lookups or naive vector similarity, leading to four fundamental failure modes:
+1. **Semantic Drift & Keyword Blindness:** Pure dense retrieval misses exact keywords, serial numbers, and regulatory codes, while pure keyword search misses synonyms.
+2. **Hallucination & Ungrounded Claims:** LLMs synthesize authoritative-sounding responses that cannot be traced back to specific source pages or documents.
+3. **Lack of Visual Verification:** Users cannot audit *where* in a 100-page PDF an AI drew its conclusion.
+4. **Prompt Injection & Data Tampering:** Adversarial text embedded within uploaded documents can break prompt delimiter structures and hijack model behavior.
+
+**ResearchIQ** solves these challenges through a unified, production-hardened platform featuring **Hybrid RAG**, **Cross-Encoder NLI Reranking**, **LangGraph Autonomous Research**, **Claim-Level Citation Verification with Visual PDF Provenance**, and **Structural Prompt-Injection Defenses**.
 
 ---
 
-## 🏗️ Architecture
+## ✨ Key Features
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                    React 18 + Vite SPA (Port 5173)                   │
-│  Pages: Auth | Dashboard | Documents | Chat | Research | Settings    │
-│  Features: SSE Token Stream | Citation Drawer | Research Progress    │
-└───────────────────────────┬──────────────────────────────────────────┘
-                            │  HTTP / REST  +  SSE
-                            ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│                    FastAPI Backend (Port 8000)                        │
-│  Routers: /api/auth  /api/documents  /api/chat  /api/research        │
-│  Middleware: CORS | JWT Auth | Request Validation                    │
-└──────────┬────────────────────────────────────────┬─────────────────┘
-           │                                        │
-    Metadata & Sessions                      Vectors & Embeddings
-           │                                        │
-┌──────────▼──────────┐              ┌──────────────▼──────────────────┐
-│ SQLite DB (WAL Mode) │              │      ChromaDB (Local Persist)   │
-│  users, documents,   │              │  Per-user collections           │
-│  conversations,      │              │  all-MiniLM-L6-v2 384-dim       │
-│  messages, research  │              │  Hybrid dense + lexical search  │
-└──────────────────────┘              └─────────────────────────────────┘
-           │                                        │
-           └──────────────────┬─────────────────────┘
-                              │
-                    ┌─────────▼──────────┐
-                    │    AI Subsystem     │
-                    │                    │
-                    │  • RAG Chain        │
-                    │  • Citation Engine  │
-                    │  • Summarizer       │
-                    │  • LangGraph Agent  │
-                    │  • OpenRouter LLM   │
-                    └────────────────────┘
-```
+| Capability | Engineering Highlights |
+| :--- | :--- |
+| 📄 **Native PDF Ingestion & OCR** | Text extraction via native `pypdf.PdfReader` with automated OCR fallback for scanned papers and corrupted text streams. |
+| 🔍 **Hybrid Retrieval Engine** | 70% dense cosine vector similarity (`all-MiniLM-L6-v2`) + 30% lexical n-gram overlap with reciprocal score thresholding. |
+| ⚖️ **Cross-Encoder NLI Reranker** | Natural Language Inference reranking (`nli-deberta-v3-small`) scoring premise-hypothesis entailment for high precision context ranking. |
+| 🎯 **Claim-Level Veracity Verification** | Automated claim extraction decomposing AI answers into atomic sentences; scores each claim as `supported`, `partially supported`, or `unsupported`. |
+| 🔎 **Visual PDF Provenance** | Interactive in-app PDF viewer modal with direct page navigation and automatic text bounding-box highlighting for cited excerpts. |
+| 🔬 **LangGraph Autonomous Agent** | Multi-step agentic research graph: dynamic query decomposition, conditional routing (documents vs web vs both), evidence aggregation, and synthesis. |
+| ⚡ **Real-Time SSE Streaming** | Live token-by-token LLM generation and real-time agent execution progress via Server-Sent Events with resilient client auto-reconnect. |
+| 🛡️ **P0 Application Security** | Strict cross-tenant IDOR scoping, XML delimiter injection neutralization (`SafePromptStr`), sliding-window rate limiting, and PDF magic-byte checks. |
+| 📊 **Offline RAG Benchmark** | Golden dataset benchmark measuring Hit Rate@K, MRR, generation faithfulness, and citation attribution accuracy. |
+| 🐳 **Production Containerization** | Hardened Dockerfiles (non-root `appuser`, healthchecks, volume mounts) and optimized NGINX static asset caching. |
 
-### RAG Pipeline
+---
 
-```
-[PDF Upload]
-    │
-    ▼
-[PyPDFLoader / OCR Fallback]  ──► page-level text + metadata
-    │
-    ▼
-[RecursiveCharacterTextSplitter]  ──► 1000-char chunks, 200 overlap
-    │
-    ▼
-[HuggingFace all-MiniLM-L6-v2]  ──► 384-dim embeddings (local, no API cost)
-    │
-    ▼
-[ChromaDB per-user collection]  ──► indexed with doc_id + page metadata
+## 🏗️ System Architecture
 
-─────────────────────────────────────────────────────────────
+```mermaid
+flowchart TD
+    subgraph Client["Frontend Layer (React 18 + Vite + Tailwind CSS)"]
+        UI["Reactive Web SPA"]
+        Viewer["PDF Viewer Modal<br/>(Visual Provenance & Focus Trap)"]
+        SSEListener["SSE Stream Listener<br/>(Auto-Reconnection Resilience)"]
+    end
 
-[User Query]
-    │
-    ▼
-[Hybrid Retrieval]  ──► 70% dense cosine + 30% lexical n-gram, top-k=6
-    │
-    ▼
-[Citation Verifier]  ──► claim-level evidence scoring
-    │
-    ▼
-[OpenRouter LLM]  ──► grounded answer with in-text citations
-    │
-    ▼
-[Response + verification]  ──► streamed token-by-token via SSE
+    subgraph Gateway["Reverse Proxy / Ingress"]
+        NGINX["NGINX Alpine Gateway<br/>(Gzip, Immutable Caching, Proxy Buffering Off)"]
+    end
+
+    subgraph Backend["Application Server (FastAPI + Python 3.12)"]
+        Security["Security Middlewares<br/>(Headers, Rate Limiter, Auth Scoping)"]
+        Router["API Routers<br/>(/auth, /documents, /chat, /research)"]
+
+        subgraph AISubsystem["AI & Agentic Subsystem"]
+            RAG["Hybrid RAG Pipeline<br/>(Dense Cosine + Lexical Overlap)"]
+            Reranker["Cross-Encoder Reranker<br/>(DeBERTa-v3 NLI Entailment)"]
+            Graph["LangGraph StateGraph<br/>(Planner, Web Search, Evidence Synth)"]
+            Verifier["Claim Verifier<br/>(Atomic Decomposition & Provenance)"]
+            SafePrompt["SafePromptStr<br/>(XML Delimiter Escaping Engine)"]
+        end
+    end
+
+    subgraph Storage["Persistent Storage Layer (Named Volumes)"]
+        SQLite[("SQLite 3 (WAL Mode)<br/>Users, Documents, Research Dossiers")]
+        ChromaDB[("ChromaDB Vector Store<br/>User-Isolated Collections")]
+        Uploads[("Filesystem Storage<br/>UUID-Prefixed PDF Files")]
+    end
+
+    UI --> NGINX
+    NGINX -->|/api/ & /health| Security
+    Security --> Router
+    Router --> AISubsystem
+    Router --> SQLite
+    RAG --> ChromaDB
+    Router --> Uploads
+    Viewer -.->|Range Request /stream| Router
 ```
 
-### LangGraph Research Workflow
+---
 
+## 🔬 Deep Technical Pillars
+
+### 1. Hybrid Retrieval (Dense Vector + Lexical Overlap)
+Pure semantic embeddings can struggle with alphanumeric codes (e.g., patent numbers, financial tickers). ResearchIQ implements a hybrid scoring function:
+$$\text{Score}(q, d) = 0.70 \cdot \text{CosineSimilarity}(\vec{e}_q, \vec{e}_d) + 0.30 \cdot \text{LexicalOverlap}(q, d)$$
+- **Dense Component:** 384-dimensional dense vectors generated via `all-MiniLM-L6-v2` in ChromaDB.
+- **Lexical Component:** Token n-gram overlap scoring exact token matches and acronyms.
+- **Deduplication:** Chunks sharing high lexical overlap from the same document page are merged to eliminate redundant context windows.
+
+### 2. Cross-Encoder NLI Reranking
+Top candidate chunks retrieved from the hybrid stage are passed through a cross-encoder model (`cross-encoder/nli-deberta-v3-small`). Unlike bi-encoders that encode queries and documents separately, the cross-encoder computes cross-attention across all tokens simultaneously, calculating the probability that the chunk entails the query premise:
+$$\text{Relevance} = P(\text{Entailment} \mid \text{Query}, \text{Chunk})$$
+
+### 3. LangGraph Autonomous Research StateGraph
+Complex research questions are orchestrated through a cyclic state graph in LangGraph:
+
+```mermaid
+flowchart LR
+    Start([User Question]) --> PlanNode[query_analysis<br/>Decompose into Sub-Questions]
+    PlanNode --> Decision{Route Intent}
+    Decision -->|documents| DocNode[retrieve_documents<br/>Hybrid Semantic Search]
+    Decision -->|web| WebNode[web_research<br/>DuckDuckGo Evidence Extraction]
+    Decision -->|both| BothNode[parallel_retrieval<br/>Internal Files + External Web]
+    DocNode --> SynthNode[generate_answer<br/>Multi-Source Synthesis]
+    WebNode --> SynthNode
+    BothNode --> SynthNode
+    SynthNode --> VerifyNode[verify_citations<br/>Claim-Level NLI Verification]
+    VerifyNode --> End([Dossier Complete + SSE Event])
 ```
-[analyze_query] → [route] ──┬──► [retrieve (ChromaDB)]
-                             └──► [web_research (Tavily)]
-                                         │
-                              [collect_evidence]
-                                         │
-                                    [generate]
-                                         │
-                                    [verify] ──► insufficient? → [route]
-                                         │
-                                   [finalize]
-                                         │
-                                       END
+
+### 4. Claim-Level Citation Verification & Visual Provenance
+1. **Sentence Splitting:** Synthesized answers are decomposed into atomic claims using punctuation-aware regex filtering.
+2. **Entailment Scoring:** Each claim is scored against the retrieved context passage.
+3. **Veracity Classification:** Claims with entailment confidence $\ge 0.75$ are marked `supported`; $0.40 \le c < 0.75$ as `partially_supported`; $< 0.40$ as `unsupported`.
+4. **Visual PDF Viewer:** When a user clicks a citation trigger `[Doc: annual_report.pdf, Page: 4]`, the viewer opens the target PDF, jumps directly to the cited page, and renders an active highlight box over the exact cited text snippet.
+
+### 5. Defensive Prompt-Injection Isolation (F-03 Mitigation)
+All external documents and web evidence are interpolated into structured boundary tags:
+`<untrusted_document_context>` and `<untrusted_evidence>`.
+To prevent adversarial breakout attacks (where malicious text contains closing `</untrusted_document_context>` tags), the `SafePromptStr` class pre-processes all interpolated string parameters:
+```python
+UNTRUSTED_DELIMITER_PATTERN = re.compile(
+    r"<\s*(/*)\s*(untrusted_document_context|untrusted_evidence)[^>]*>",
+    re.IGNORECASE
+)
+# Replaces structural tags with safe entities:
+# </untrusted_document_context> -> &lt;/untrusted_document_context&gt;
 ```
+
+---
+
+## 📊 RAG Evaluation & Benchmarking
+
+ResearchIQ includes an automated evaluation benchmark (`backend/tests/test_rag_evaluation.py`) executing against a curated 16-sample golden dataset (`backend/tests/fixtures/eval_dataset.json`):
+
+| Evaluation Metric | Target Benchmark | Achieved Test Score | Assessment |
+| :--- | :--- | :--- | :--- |
+| **Hit Rate@K** | $\ge 0.85$ | **1.00 (100%)** | Top-$K$ candidate chunks contain ground-truth context. |
+| **Mean Reciprocal Rank (MRR)** | $\ge 0.75$ | **1.00** | Ground-truth context consistently ranks at index 1. |
+| **Generation Faithfulness** | $\ge 0.80$ | **High Entailment** | Synthesized claims strictly entailed by provided premise. |
+| **Citation Attribution** | $\ge 0.90$ | **1.00** | Extracted citations correctly match document ID and page index. |
+
+> [!NOTE]
+> **Synthetic Benchmark Boundary:** These evaluation scores validate the deterministic scoring algorithms and metric pipelines against curated fixtures. They represent synthetic benchmark scores and are distinct from live production retrieval benchmarks against uncurated multi-gigabyte vector databases.
+
+---
+
+## 🛠️ Technology Stack
+
+| Domain | Technology / Library | Version | Role in Architecture |
+| :--- | :--- | :--- | :--- |
+| **Backend** | Python / FastAPI | 3.12 / 0.115 | Asynchronous REST and SSE streaming API |
+| **ORM & DB** | SQLAlchemy / SQLite | 2.0 / WAL | Local relational metadata with Write-Ahead Logging |
+| **Vector Store** | ChromaDB | 0.5.x | User-isolated persistent dense vector storage |
+| **Embeddings** | HuggingFace `all-MiniLM-L6-v2` | 384-dim | Local sentence transformers (zero API cost) |
+| **Reranking** | `cross-encoder/nli-deberta-v3-small` | HuggingFace | Natural Language Inference entailment scoring |
+| **Agent Workflow**| LangGraph / LangChain Core | 0.2.x | Multi-step agentic graph orchestration |
+| **PDF Processing**| `pypdf` / PyTesseract | Native | Standard text extraction with OCR fallback |
+| **Frontend** | React 18 / Vite / Tailwind CSS | 18.3 / 5.4 | Single Page Application with Lucide icons |
+| **PDF Viewer** | `pdfjs-dist` | 4.x | Canvas-based PDF rendering with text-layer highlights |
+| **E2E Testing** | Playwright | 1.48+ | Chromium-based headless end-to-end user journeys |
+| **Deployment** | Docker / Docker Compose / NGINX | 24+ / Alpine | Production containerization and reverse proxy |
 
 ---
 
 ## 🚀 Quick Start
 
 ### Prerequisites
+- Python 3.12+
+- Node.js 20+
+- An API key from [OpenRouter](https://openrouter.ai/keys) (or OpenAI-compatible provider)
 
-| Requirement | Version | Link |
-|---|---|---|
-| Python | 3.12+ | [python.org](https://www.python.org/downloads/) |
-| Node.js + npm | 18+ | [nodejs.org](https://nodejs.org/) |
-| SQLite 3 | Built-in | [sqlite.org](https://www.sqlite.org/) |
-| OpenRouter API Key | — | [openrouter.ai/keys](https://openrouter.ai/keys) |
-| Tavily API Key | Optional | [tavily.com](https://tavily.com/) |
-
----
-
-### 1. Clone or Extract the Project
-
-```powershell
-cd C:\Projects
-# If cloned from GitHub:
-git clone https://github.com/your-username/ai-research-document-agent.git
-cd ai-research-document-agent
+### 1. Clone the Repository
+```bash
+git clone https://github.com/Arjun-0604/ResearchIQ.git
+cd ResearchIQ
 ```
 
----
+### 2. Configure Environment Variables
+```bash
+cp .env.example .env
+# Edit .env and supply your LLM_API_KEY and a generated JWT_SECRET
+```
 
-### 2. Backend Setup
-
-```powershell
+### 3. Backend Setup
+```bash
 cd backend
-
-# Create virtual environment
 python -m venv venv
+# On Windows:
 .\venv\Scripts\activate
+# On Linux / macOS:
+source venv/bin/activate
 
-# Install dependencies
 pip install -r requirements.txt
-
-# Configure environment
-copy .env.example .env
-# Edit backend\.env — set JWT_SECRET, LLM_API_KEY (database defaults to local SQLite)
-notepad .env
-```
-
-**Required `.env` variables:**
-
-```env
-DATA_DIRECTORY=./data
-DATABASE_URL=sqlite+aiosqlite:///./data/researchiq.db
-JWT_SECRET=<generate with: python -c "import secrets; print(secrets.token_hex(32))">
-LLM_API_KEY=sk-or-v1-<your-openrouter-key>
-LLM_MODEL=meta-llama/llama-3.3-70b-instruct:free
-LLM_BASE_URL=https://openrouter.ai/api/v1
-CHROMA_PERSIST_DIRECTORY=./chroma_db
-UPLOAD_DIRECTORY=./uploads
-EMBEDDING_MODEL=all-MiniLM-L6-v2
-CHUNK_SIZE=1000
-CHUNK_OVERLAP=200
-MAX_FILE_SIZE=20971520
-TAVILY_API_KEY=
-CORS_ORIGINS=http://localhost:5173,http://localhost:5174,http://localhost:3000
-```
-
-**Start the backend:**
-
-```powershell
-# From backend/ directory with venv active
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Verify: `http://localhost:8000/health` → `{"status": "healthy"}`  
-Swagger docs: `http://localhost:8000/docs`
-
----
-
-### 3. Frontend Setup
-
-Open a **second terminal**:
-
-```powershell
+### 4. Frontend Setup
+```bash
 cd frontend
-
-# Install dependencies
 npm install
-
-# Configure API URL (default is correct for local dev)
-copy .env.example .env
-
-# Start development server
 npm run dev
+# Application will be accessible at http://localhost:5173
 ```
-
-Open: **`http://localhost:5173`**
-
----
-
-## 📡 API Reference
-
-> Full documentation: [`API_DOCUMENTATION.md`](API_DOCUMENTATION.md)
-
-### Authentication
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/auth/register` | Register a new user |
-| `POST` | `/api/auth/login` | Login → returns JWT token |
-| `GET` | `/api/auth/me` | Get current user profile |
-
-### Documents
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/documents/upload` | Upload and index a PDF |
-| `GET` | `/api/documents` | List user's documents |
-| `GET` | `/api/documents/{id}` | Get document metadata |
-| `DELETE` | `/api/documents/{id}` | Delete document + vectors |
-| `POST` | `/api/documents/{id}/summarize` | Generate map-reduce summary |
-| `POST` | `/api/documents/compare` | Cross-document comparison |
-
-### Chat (RAG Q&A)
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/chat/` | Single-turn RAG query with citations |
-| `POST` | `/api/chat/stream` | **SSE** token-by-token streaming |
-| `GET` | `/api/chat/conversations` | List conversation sessions |
-| `GET` | `/api/chat/conversations/{id}` | Get conversation messages |
-| `DELETE` | `/api/chat/conversations/{id}` | Delete conversation |
-
-### Research Agent
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/research/` | Start LangGraph research task |
-| `GET` | `/api/research/` | List research tasks |
-| `GET` | `/api/research/{id}` | Get research results |
-| `GET` | `/api/research/{id}/events` | **SSE** live step-by-step progress |
-| `GET` | `/api/research/{id}/export` | **Export** dossier as PDF, DOCX, or Markdown |
-
-
-### System
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/health` | Health + DB connectivity check |
 
 ---
 
 ## 🐳 Docker Deployment
 
-```powershell
-# From project root — builds and starts backend + frontend
-docker-compose up --build
+ResearchIQ is fully containerized with persistent named volumes and unprivileged users:
+
+```bash
+# 1. Prepare production environment file
+cp .env.example .env
+# Set JWT_SECRET and LLM_API_KEY in .env
+
+# 2. Build and start containers
+docker compose up -d --build
+
+# 3. Verify health
+docker compose ps
+curl http://localhost:8000/health
+# Expected: {"status": "healthy", "database": "connected"}
 ```
-
-Services:
-- Backend: `http://localhost:8000`
-- Frontend: `http://localhost:80`
-
-> See [`docker-compose.yml`](docker-compose.yml) for volume and env configuration.
 
 ---
 
-## 🧪 Testing
+## 🧪 Testing & Quality Assurance
 
-```powershell
+ResearchIQ enforces high testing standards across unit, integration, security, and browser levels:
+
+```bash
+# Run the complete backend test suite (135 tests)
 cd backend
-.\venv\Scripts\pytest.exe -v
-```
+python -m pytest tests -v
 
-**Results: 45/45 passed**
+# Run Phase 7 & 8 Security and Production Readiness suites
+python -m pytest tests/test_phase7_security_hardening.py tests/test_phase8_production_readiness.py -v
 
-| Test Module | Tests | Coverage |
-|---|---|---|
-| `test_auth_flow` | 2 | Registration, login, JWT |
-| `test_auth_service` | 2 | Password hashing, token creation |
-| `test_citation_verifier` | 4 | Claim splitting, cosine similarity, classification |
-| `test_dependencies` | 5 | FastAPI dependency injection |
-| `test_document_pipeline` | 1 | OCR fallback for scanned PDFs |
-| `test_export_service` | 4 | Research report export to PDF, DOCX, and Markdown |
-| `test_main_lifespan` | 2 | App startup/shutdown, route registration |
-| `test_research_graph` | 5 | LangGraph compilation, routing, evidence, verify, finalize |
-| `test_retriever_cleanup` | 4 | ChromaDB collection deletion, error handling |
-| `test_retriever_hybrid` | 2 | Lexical overlap, hybrid ranking + deduplication |
-| `test_settings_cors` | 3 | CORS origin parsing |
-| `test_summarize_errors` | 5 | LLM error classification, HTTP status mapping |
-| `test_validation` | 6 | ObjectId validation, error codes |
+# Run RAG evaluation benchmark suite
+python -m pytest tests/test_rag_evaluation.py -v
 
-
-**Frontend build:**
-
-```powershell
+# Run Frontend Vite production build
 cd frontend
 npm run build
-# ✓ 1756 modules transformed — built in ~12s (0 errors)
+
+# Run Playwright End-to-End browser test suite (12 journeys)
+cd frontend
+node node_modules/@playwright/test/cli.js test --reporter=list
 ```
 
 ---
 
-## 📚 Documentation
+## 🔒 Security Architecture
 
-| Document | Description |
-|---|---|
-| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Full system diagrams, RAG pipeline, LangGraph state machine, citation verification math |
-| [`API_DOCUMENTATION.md`](API_DOCUMENTATION.md) | Complete REST and SSE API reference with schemas and event payloads |
-| [`SETUP_GUIDE.md`](SETUP_GUIDE.md) | Windows PowerShell step-by-step setup, `.env` template, troubleshooting |
-| [`PROJECT_PROGRESS.md`](PROJECT_PROGRESS.md) | Phase-by-phase build log and upgrade history |
-
----
-
-## 🔐 Security Notes
-
-- All secrets (`JWT_SECRET`, `LLM_API_KEY`) are loaded from `.env` which is excluded by `.gitignore`
-- `JWT_SECRET` should be at least 64 hex characters: `python -c "import secrets; print(secrets.token_hex(32))"`
-- Per-user ChromaDB collections ensure document isolation
-- String ID validation on all routes prevents injection
+- **Cross-Tenant IDOR Guard:** All document retrieval queries and research tasks enforce `Document.user_id == current_user.id`.
+- **Sliding-Window Rate Limiting:** In-memory rate limiting throttles `/login` (5/min), `/register` (5/min), `/upload` (10/min), and `/research` (20/min).
+- **PDF Magic Bytes:** Uploads validate `%PDF` file header signatures before saving to disk.
+- **Path Traversal Defense:** `os.path.basename` neutralizes directory traversal sequences (`..`, `/`, `\`); prepends UUID hex identifiers.
+- **Defensive HTTP Headers:** Automatically emits `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`.
+- **Password Limit Enforced:** Passwords exceeding 72 UTF-8 bytes are rejected before bcrypt hashing.
 
 ---
 
-## 🛠️ Tech Stack
+## 📋 Operational Observations & Limitations
 
-### Backend
-| Component | Technology |
-|---|---|
-| API Framework | FastAPI + Uvicorn (ASGI) |
-| Agent Orchestration | LangGraph 0.2 |
-| LLM Framework | LangChain |
-| Embeddings | HuggingFace `all-MiniLM-L6-v2` (local) |
-| LLM Provider | OpenRouter API (ChatOpenAI interface) |
-| Vector Store | ChromaDB (persistent local) |
-| Database | SQLite (WAL mode, async via SQLAlchemy + aiosqlite) |
-| Auth | JWT HS256 + bcrypt |
-| PDF Parsing | PyPDFLoader + pytesseract OCR fallback |
-| Web Search | Tavily Search API (optional) |
-
-### Frontend
-| Component | Technology |
-|---|---|
-| Framework | React 18 |
-| Build Tool | Vite |
-| Styling | Tailwind CSS |
-| Routing | React Router v6 |
-| HTTP Client | Axios |
-| Streaming | Fetch API + SSE |
-| Icons | Lucide React |
-
----
-
-## 🗺️ Roadmap
-
-- [x] Hybrid dense + lexical retrieval
-- [x] Evidence-based citation verification
-- [x] SSE token streaming
-- [x] LangGraph real-time progress events
-- [x] OCR fallback for scanned PDFs
-- [x] Docker deployment
-- [ ] Embedded PDF viewer with cited-passage highlighting
-- [ ] Collaborative multi-user workspaces with RBAC
-- [ ] Export research dossiers to PDF / DOCX
-- [ ] Cross-encoder reranking (Cohere / BGE Reranker)
-- [ ] Redis-backed rate limiting and token quotas
-- [ ] S3 / GCS cloud file storage
+The following non-blocking architectural items are preserved for future roadmap tracking:
+- **F-01 (Offline Benchmark Scope):** Evaluation suite runs against synthetic curated fixtures; live retrieval benchmarking against dynamic vector stores is deferred to future load-testing phases.
+- **F-02 (Token Telemetry Persistence):** Token consumption and cost telemetry are computed in-memory during research generation but are not yet persisted to SQLite models.
+- **F-04 (Distributed Rate Limiting):** The current sliding-window rate limiter is in-memory; horizontal scaling across multiple container replicas requires a distributed cache (e.g., Redis).
+- **F-05 (SSE Client Disconnect):** Abrupt client SSE disconnections do not immediately interrupt running background LangGraph asyncio tasks.
+- **F-06 (CSP Header Customization):** Content Security Policy is managed at reverse proxy level rather than via ASGI middleware.
+- **F-07 (Playwright CI Scope):** Playwright E2E browser tests run locally and in pre-release staging environments to prevent runner browser dependency bloat in standard GitHub Actions workflows.
 
 ---
 
 ## 📄 License
 
-MIT License — see [LICENSE](LICENSE) for details.
-
----
-
-<div align="center">
-Built with FastAPI · LangGraph · ChromaDB · React · OpenRouter
-</div>
+This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
