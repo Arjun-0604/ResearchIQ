@@ -93,6 +93,33 @@ Available Document IDs: {document_ids}
 
 Respond with only one word: "documents", "web", or "both"."""
 
+STRUCTURED_QUERY_ANALYSIS_PROMPT = """You are a senior AI research planner. Analyze this research question and produce a structured execution plan.
+
+Research Question: {question}
+Available Internal Document IDs: {document_ids}
+
+Determine:
+1. Intent: Concise summary of research intent.
+2. Route:
+   - "documents": Question strictly pertains to internal uploaded papers/files.
+   - "web": Question requires external facts, current web information, or general scientific literature outside the documents.
+   - "both": Comprehensive research requiring synthesis between internal files and external context. (Default if documents are provided and question is broad).
+3. is_complex: Boolean. True if the query contains multiple facets, comparisons, multi-step sub-problems, or requires decomposition. False if straightforward single-fact lookup.
+4. sub_questions: If complex, decompose into 2 to 4 focused, mutually exclusive, collectively exhaustive sub-questions that together answer the main question. If simple, provide an empty list [].
+
+Format your response as a single valid JSON object strictly matching this schema:
+{{
+  "intent": "Brief statement of the core research objective",
+  "route": "documents" | "web" | "both",
+  "is_complex": true | false,
+  "sub_questions": [
+    "Sub-question 1",
+    "Sub-question 2"
+  ]
+}}
+
+Return ONLY valid JSON. Do not include markdown code block syntax outside the JSON object."""
+
 RESEARCH_ANALYSIS_PROMPT = """You are an Enterprise Autonomous Research Agent synthesizing findings from multi-source evidence.
 
 Research Question:

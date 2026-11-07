@@ -50,6 +50,7 @@ export const Research = () => {
     'Understanding question & query analysis',
     'Searching vector store documents',
     'Gathering cross-document & web evidence',
+    'Aggregating cross-source evidence',
     'Synthesizing multi-agent insights',
     'Checking citations & source veracity',
     'Generating final structured research report',
@@ -375,6 +376,26 @@ export const Research = () => {
                 </div>
               )}
 
+              {/* Sub-Questions Decomposition */}
+              {((result.sub_questions && result.sub_questions.length > 0) || (activeTask.sub_questions && activeTask.sub_questions.length > 0)) && (
+                <div className="p-4 rounded-2xl bg-blue-50/50 border border-blue-200">
+                  <h3 className="text-xs font-semibold uppercase text-blue-900 tracking-wider mb-2 flex items-center gap-1.5">
+                    <ListChecks className="w-4 h-4 text-blue-600" />
+                    <span>Decomposed Research Inquiries</span>
+                  </h3>
+                  <div className="flex flex-wrap gap-2">
+                    {(result.sub_questions || activeTask.sub_questions).map((sq, idx) => (
+                      <span key={idx} className="px-3 py-1 bg-white rounded-lg text-xs font-medium text-blue-800 border border-blue-200 shadow-sm flex items-center gap-1.5">
+                        <span className="w-4 h-4 rounded-full bg-blue-100 text-blue-700 text-[10px] font-bold flex items-center justify-center">
+                          {idx + 1}
+                        </span>
+                        <span>{sq}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Citation Verification Score */}
               {result.verification_score !== undefined && (
                 <div className="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200 flex items-center justify-between">
@@ -446,17 +467,45 @@ export const Research = () => {
                 <div className="pt-4 border-t border-slate-100">
                   <h3 className="text-xs font-semibold uppercase text-slate-400 tracking-wider mb-3 flex items-center gap-1.5">
                     <Quote className="w-4 h-4" />
-                    <span>Evidence Sources</span>
+                    <span>Evidence Sources ({result.sources.length})</span>
                   </h3>
                   <div className="flex flex-wrap gap-2">
-                    {result.sources.map((s, idx) => (
-                      <span
-                        key={idx}
-                        className="px-3 py-1.5 bg-slate-100 rounded-lg text-xs font-medium text-slate-700 border border-slate-200"
-                      >
-                        {s}
-                      </span>
-                    ))}
+                    {result.sources.map((s, idx) => {
+                      const isObj = typeof s === 'object' && s !== null
+                      const srcName = isObj ? (s.source_name || s.title || s.url) : String(s)
+                      const srcType = isObj ? s.type : 'document'
+                      const url = isObj ? s.url : null
+
+                      if (url) {
+                        return (
+                          <a
+                            key={idx}
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 rounded-lg text-xs font-medium text-emerald-800 border border-emerald-200 transition-colors"
+                            title={`Open web source: ${url}`}
+                          >
+                            <Globe className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                            <span className="truncate max-w-xs">{srcName}</span>
+                          </a>
+                        )
+                      }
+
+                      return (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 rounded-lg text-xs font-medium text-slate-700 border border-slate-200"
+                        >
+                          {srcType === 'document' ? (
+                            <FileText className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />
+                          ) : (
+                            <Globe className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" />
+                          )}
+                          <span>{srcName}</span>
+                        </span>
+                      )
+                    })}
                   </div>
                 </div>
               )}

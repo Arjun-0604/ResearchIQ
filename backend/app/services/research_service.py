@@ -49,7 +49,7 @@ async def _broadcast_task_event(task_id: str, event_data: dict):
             await q.put(event_data)
 
 
-async def _update_step(task_id_str: str, step_idx: int, step_label: str):
+async def _update_step(task_id_str: str, step_idx: int, step_label: str, extra_updates: dict | None = None):
     try:
         async with session_scope() as session:
             result = await session.execute(select(ResearchTask).where(ResearchTask.id == task_id_str))
@@ -57,6 +57,9 @@ async def _update_step(task_id_str: str, step_idx: int, step_label: str):
             if t:
                 t.step_index = step_idx
                 t.current_step = step_label
+                if extra_updates:
+                    if "sub_questions" in extra_updates:
+                        t.sub_questions = extra_updates["sub_questions"]
                 t.updated_at = datetime.now(timezone.utc)
     except Exception as err:
         logger.warning(f"Error updating step for research task {task_id_str}: {err}")
@@ -73,10 +76,15 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
             "status": node_output.get("status", "running"),
             "timestamp": datetime.now(timezone.utc).isoformat()
         }
+        extra_db_updates = {}
+        if node_output.get("sub_questions"):
+            event["sub_questions"] = node_output["sub_questions"]
+            extra_db_updates["sub_questions"] = node_output["sub_questions"]
+
         # Schedule broadcast on event loop
         asyncio.create_task(_broadcast_task_event(task_id_str, event))
         # Update DB async
-        asyncio.create_task(_update_step(task_id_str, step_idx, step_label))
+        asyncio.create_task(_update_step(task_id_str, step_idx, step_label, extra_db_updates))
 
     try:
         res = await graph.run_research(
@@ -86,6 +94,10 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
             on_step_callback=on_step_callback
         )
         now = datetime.now(timezone.utc)
+        sub_questions_result = res.get("sub_questions", [])
+        final_answer_text = res.get("executive_summary") or res.get("detailed_analysis", "")
+        sources_list = res.get("sources", [])
+
         async with session_scope() as session:
             result = await session.execute(select(ResearchTask).where(ResearchTask.id == task_id_str))
             t = result.scalars().first()
@@ -94,6 +106,10 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
                 t.step_index = 7
                 t.current_step = "Research complete"
                 t.result = res
+                if sub_questions_result:
+                    t.sub_questions = sub_questions_result
+                t.final_answer = final_answer_text
+                t.citations = sources_list
                 t.updated_at = now
 
         await _broadcast_task_event(task_id_str, {
@@ -102,6 +118,7 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
             "step_index": 7,
             "step_label": "Research complete",
             "result": res,
+            "sub_questions": sub_questions_result,
             "timestamp": now.isoformat()
         })
     except Exception as e:
