@@ -390,6 +390,7 @@ async def finalize_answer(state: ResearchState) -> dict[str, Any]:
     ans["sub_questions"] = state.get("sub_questions", [])
     ans["verification_score"] = state.get("verification", {}).get("verification_score", 100.0)
     ans["verified"] = state.get("verification", {}).get("verified", True)
+    ans["claims"] = state.get("verification", {}).get("claims", [])
 
     # Compile unified sources categorized by type
     sources = []
@@ -405,8 +406,11 @@ async def finalize_answer(state: ResearchState) -> dict[str, Any]:
             sources.append({
                 "source_name": src_label,
                 "document_id": dc.get("document_id"),
+                "document": doc_name,
                 "page": page,
+                "chunk_id": dc.get("chunk_index", 0),
                 "type": "document",
+                "passage_text": dc.get("content", ""),
                 "relevance": f"Internal document match (score: {dc.get('relevance_score', 0.85)})"
             })
 
@@ -418,8 +422,10 @@ async def finalize_answer(state: ResearchState) -> dict[str, Any]:
             seen_source_names.add(title)
             sources.append({
                 "source_name": title,
+                "title": title,
                 "url": url,
                 "type": "web",
+                "passage_text": wr.get("snippet", ""),
                 "relevance": "External web research match"
             })
 

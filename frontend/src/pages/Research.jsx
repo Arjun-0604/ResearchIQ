@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, lazy, Suspense } from 'react'
 import {
   FlaskConical,
   Search,
@@ -13,12 +13,20 @@ import {
   ListChecks,
   Quote,
   Download,
+  ExternalLink,
 } from 'lucide-react'
 import { researchService } from '../services/research'
 import { documentService } from '../services/documents'
 import { LoadingState } from '../components/LoadingState'
 import { EmptyState } from '../components/EmptyState'
 import { useToast } from '../components/Toast'
+
+// Code-split PDF Viewer to keep initial application bundle size minimal
+const PDFViewerModal = lazy(() =>
+  import('../components/PDFViewerModal').then((m) => ({
+    default: m.PDFViewerModal,
+  }))
+)
 
 export const Research = () => {
   const toast = useToast()
@@ -32,6 +40,49 @@ export const Research = () => {
   const [running, setRunning] = useState(false)
   const [loading, setLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
+
+  const [viewerState, setViewerState] = useState({
+    isOpen: false,
+    documentId: null,
+    documentTitle: '',
+    initialPage: 1,
+    passageText: '',
+    anchorPhrase: '',
+    claim: '',
+    status: 'supported',
+    confidence: 100,
+  })
+
+  const handleOpenPDFViewer = ({
+    documentId,
+    documentTitle,
+    page = 1,
+    passageText = '',
+    anchorPhrase = '',
+    claim = '',
+    status = 'supported',
+    confidence = 100,
+  }) => {
+    if (!documentId) {
+      toast.error('Document reference is not available.')
+      return
+    }
+    setViewerState({
+      isOpen: true,
+      documentId,
+      documentTitle: documentTitle || 'Document',
+      initialPage: Number(page) || 1,
+      passageText: passageText || '',
+      anchorPhrase: anchorPhrase || '',
+      claim: claim || '',
+      status: status || 'supported',
+      confidence: confidence || 100,
+    })
+  }
+
+  const handleClosePDFViewer = () => {
+    setViewerState((prev) => ({ ...prev, isOpen: false }))
+  }
 
   const handleExport = async (format) => {
     if (!activeTask?.id) return
@@ -462,6 +513,74 @@ export const Research = () => {
                 </div>
               )}
 
+              {/* Verified Claims & Citation Provenance Breakdown */}
+              {((result.claims && result.claims.length > 0) || (result.verification?.claims && result.verification.claims.length > 0)) && (
+                <div className="space-y-3 pt-2">
+                  <h3 className="text-xs font-semibold uppercase text-slate-600 tracking-wider flex items-center justify-between">
+                    <span className="flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-indigo-600" />
+                      <span>Empirical Claim-Level Veracity & Provenance</span>
+                    </span>
+                    <span className="text-[11px] font-normal text-slate-400">
+                      Click any citation to inspect PDF passage
+                    </span>
+                  </h3>
+                  <div className="space-y-2.5">
+                    {(result.claims || result.verification?.claims).map((c, idx) => (
+                      <div
+                        key={idx}
+                        className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-2.5 hover:border-slate-300 transition-all"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <p className="text-slate-800 leading-relaxed font-medium">{c.claim}</p>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider flex-shrink-0 border ${
+                              c.status === 'supported'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : c.status === 'partially_supported'
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-rose-50 text-rose-700 border-rose-200'
+                            }`}
+                          >
+                            {c.status.replace('_', ' ')} ({Math.round(c.confidence <= 1 ? c.confidence * 100 : c.confidence)}%)
+                          </span>
+                        </div>
+                        {c.document_id && (
+                          <div className="pt-2.5 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleOpenPDFViewer({
+                                  documentId: c.document_id,
+                                  documentTitle: c.source_document || 'Document',
+                                  page: c.source_page || 1,
+                                  passageText: c.passage_text || c.source_excerpt || '',
+                                  anchorPhrase: c.anchor_phrase || '',
+                                  claim: c.claim,
+                                  status: c.status,
+                                  confidence: c.confidence,
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs border border-blue-200 transition-colors cursor-pointer group shadow-sm"
+                              title="Click to view and highlight cited passage in PDF"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-blue-600 group-hover:scale-110 transition-transform" />
+                              <span>
+                                Open {c.source_document || 'Document'} (p. {c.source_page || 1})
+                              </span>
+                              <ExternalLink className="w-3 h-3 text-blue-500 opacity-70 group-hover:opacity-100" />
+                            </button>
+                            <span className="text-[11px] text-slate-400 italic">
+                              Visual passage provenance available
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Sources */}
               {result.sources && Array.isArray(result.sources) && result.sources.length > 0 && (
                 <div className="pt-4 border-t border-slate-100">
@@ -475,6 +594,7 @@ export const Research = () => {
                       const srcName = isObj ? (s.source_name || s.title || s.url) : String(s)
                       const srcType = isObj ? s.type : 'document'
                       const url = isObj ? s.url : null
+                      const docId = isObj ? s.document_id : null
 
                       if (url) {
                         return (
@@ -489,6 +609,32 @@ export const Research = () => {
                             <Globe className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
                             <span className="truncate max-w-xs">{srcName}</span>
                           </a>
+                        )
+                      }
+
+                      if (srcType === 'document' && docId) {
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() =>
+                              handleOpenPDFViewer({
+                                documentId: docId,
+                                documentTitle: s.document || s.source_name || 'Document',
+                                page: s.page || 1,
+                                passageText: s.passage_text || '',
+                                anchorPhrase: s.anchor_phrase || '',
+                                status: 'supported',
+                                confidence: 95,
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 rounded-lg text-xs font-medium text-blue-800 border border-blue-200 transition-colors cursor-pointer group"
+                            title={`Open PDF at page ${s.page || 1} to inspect source provenance`}
+                          >
+                            <FileText className="w-3.5 h-3.5 text-blue-600 flex-shrink-0 group-hover:scale-110 transition-transform" />
+                            <span>{srcName}</span>
+                            <ExternalLink className="w-3 h-3 text-blue-500 opacity-60 group-hover:opacity-100" />
+                          </button>
                         )
                       }
 
@@ -562,6 +708,24 @@ export const Research = () => {
           </div>
         </div>
       </div>
+
+      {/* Embedded PDF Viewer & Visual Provenance Modal (Lazily Loaded) */}
+      <Suspense fallback={null}>
+        {viewerState.isOpen && (
+          <PDFViewerModal
+            isOpen={viewerState.isOpen}
+            onClose={handleClosePDFViewer}
+            documentId={viewerState.documentId}
+            documentTitle={viewerState.documentTitle}
+            initialPage={viewerState.initialPage}
+            passageText={viewerState.passageText}
+            anchorPhrase={viewerState.anchorPhrase}
+            claim={viewerState.claim}
+            status={viewerState.status}
+            confidence={viewerState.confidence}
+          />
+        )}
+      </Suspense>
     </div>
   )
 }

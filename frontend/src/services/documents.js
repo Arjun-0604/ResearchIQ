@@ -23,6 +23,18 @@ export const documentService = {
     const res = await api.get(`/api/documents/${id}`)
     return res.data
   },
+  getFileBlob: async (id) => {
+    const res = await api.get(`/api/documents/${id}/file`, {
+      responseType: 'blob',
+    })
+    return res.data
+  },
+  getFileArrayBuffer: async (id) => {
+    const res = await api.get(`/api/documents/${id}/file`, {
+      responseType: 'arraybuffer',
+    })
+    return res.data
+  },
   remove: async (id) => {
     const res = await api.delete(`/api/documents/${id}`)
     return res.data

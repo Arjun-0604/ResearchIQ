@@ -87,6 +87,37 @@ def _extract_numbers(text: str) -> set[str]:
     return normalized
 
 
+def _extract_anchor_phrase(passage: str, claim: str) -> str:
+    """
+    Extracts a high-salience search anchor phrase (5 to 10 words) from the source passage
+    that best corresponds to the claim text, suitable for PDF.js text layer matching.
+    """
+    if not passage:
+        return ""
+
+    # Split passage into sentence/clause candidates
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?\n])\s+", passage) if len(s.strip()) > 15]
+    if not sentences:
+        words = passage.strip().split()
+        return " ".join(words[:min(8, len(words))])
+
+    claim_words = set(re.findall(r"\w+", claim.lower()))
+    best_sent = sentences[0]
+    best_overlap = -1
+
+    for s in sentences:
+        s_words = set(re.findall(r"\w+", s.lower()))
+        overlap = len(claim_words & s_words)
+        if overlap > best_overlap:
+            best_overlap = overlap
+            best_sent = s
+
+    # Extract first 6-10 words of the best sentence
+    clean_sent = re.sub(r"^[•\-*\d+.)]\s+", "", best_sent).strip()
+    words = clean_sent.split()
+    return " ".join(words[:min(8, len(words))])
+
+
 def verify_answer_citations(
     answer: str,
     sources: list[dict[str, Any]],
@@ -135,15 +166,21 @@ def verify_answer_citations(
     # If no evidence chunks exist at all
     if not evidence_items or all(not e.get("content") for e in evidence_items):
         claim_results = []
-        for c in claims:
+        for c_idx, c in enumerate(claims):
             claim_results.append({
+                "claim_id": f"claim_{c_idx+1}",
                 "claim": c,
                 "status": "unsupported",
                 "confidence": 0.0,
                 "best_match": None,
+                "source_document": None,
+                "source_page": None,
+                "source_excerpt": None,
                 "document_id": None,
                 "chunk_id": None,
-                "passage_text": None
+                "passage_text": None,
+                "anchor_phrase": None,
+                "char_offset": None
             })
         return {
             "verified": False,
@@ -233,7 +270,15 @@ def verify_answer_citations(
             unsupported_cnt += 1
 
         matched_passage = matched_ev.get("content", "")
+        anchor = _extract_anchor_phrase(matched_passage, eval_text)
+        offset = None
+        if anchor and matched_passage:
+            start_pos = matched_passage.find(anchor)
+            if start_pos != -1:
+                offset = {"start": start_pos, "end": start_pos + len(anchor)}
+
         claim_results.append({
+            "claim_id": f"claim_{idx+1}",
             "claim": claim,
             "status": status,
             "confidence": round(float(best_score), 3),
@@ -242,7 +287,9 @@ def verify_answer_citations(
             "source_excerpt": (matched_passage)[:150] + ("..." if len(matched_passage) > 150 else ""),
             "document_id": str(matched_ev.get("document_id")) if matched_ev.get("document_id") else None,
             "chunk_id": matched_ev.get("chunk_id"),
-            "passage_text": matched_passage if matched_passage else None
+            "passage_text": matched_passage if matched_passage else None,
+            "anchor_phrase": anchor if anchor else None,
+            "char_offset": offset
         })
 
     total = len(claims)
