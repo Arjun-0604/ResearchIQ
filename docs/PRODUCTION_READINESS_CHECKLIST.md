@@ -1,6 +1,6 @@
 # ResearchIQ — Production Readiness Checklist
 **Document Version:** 1.0.0 (Phase 8 Release Audit)
-**Status:** ALL PRODUCTION CHECKS VERIFIED
+**Overall Status:** ResearchIQ Version 1 — Development Complete, GitHub Published, Local Runtime Verified. External LLM and Docker Runtime Verification Pending.
 
 ---
 
@@ -25,7 +25,7 @@
 | :--- | :--- | :--- |
 | **SQLite WAL Mode** | Database operates with Write-Ahead Logging (`PRAGMA journal_mode=WAL`), enabling non-blocking concurrent reads and atomic writes. | **PASS** |
 | **ChromaDB Vector Persistence** | Embeddings persisted to isolated filesystem directory; user collections isolated by namespace. | **PASS** |
-| **Volume Configuration** | `docker-compose.yml` mounts named volumes for `/app/data`, `/app/chroma_db`, and `/app/uploads`. | **PASS** |
+| **Volume Configuration** | `docker-compose.yml` mounts named volumes for `/app/data`, `/app/chroma_db`, and `/app/uploads`; configuration authored & linted. | **CONFIG VERIFIED (RUNTIME PENDING)** |
 | **Zero Baked Secrets** | `.dockerignore` files across root, backend, and frontend prevent `.env`, caches, and databases from entering image layers. | **PASS** |
 | **Dependency Hygiene** | Deprecated legacy MongoDB drivers (`motor`, `pymongo`) and `langchain_community` PDF loaders completely removed. | **PASS** |
 
@@ -35,7 +35,7 @@
 
 | Requirement | Implementation Detail | Status |
 | :--- | :--- | :--- |
-| **Container Healthchecks** | Backend healthcheck monitors `http://localhost:8000/health`; frontend NGINX monitors `http://localhost/`. | **PASS** |
+| **Application & Container Healthchecks** | Backend healthcheck monitors `http://localhost:8000/health` (verified live HTTP 200); containerized Docker healthcheck pending host runtime. | **PASS (LOCAL VERIFIED)** |
 | **Frontend Production Build** | Vite bundles 1,761 modules in ~14s into optimized minified chunks with gzip compression. | **PASS** |
 | **SSE Streaming Resilience** | Research progress streaming auto-reconnects on component mount if an active research task is running. | **PASS** |
 | **Search Fallback Handling** | If external web search is unavailable, research workflow degrades gracefully to internal document context. | **PASS** |
@@ -47,11 +47,13 @@
 
 | Suite | Scope | Passing / Total | Status |
 | :--- | :--- | :--- | :--- |
-| **Full Backend Pytest** | API routes, auth, IDOR, streaming, hybrid search, graph workflow, production readiness | **135 / 135 (100%)** | **PASS** |
-| **Security Hardening** | PDF magic bytes, rate limits, security headers, password boundaries, F-03 delimiter breakout | **14 / 14 (100%)** | **PASS** |
-| **RAG Evaluation Suite** | Synthetic evaluation of Hit Rate@K, MRR, generation faithfulness, citation accuracy | **5 / 5 (100%)** | **PASS** |
+| **Full Backend Pytest** | API routes, auth, IDOR, streaming, hybrid search, graph workflow, production readiness | **156 / 157 items (1 skipped)** | **PASS** |
+| **Security Hardening** | PDF magic bytes, rate limits, security headers, password boundaries, F-03 delimiter breakout | **18 / 18 (100%)** | **PASS** |
+| **RAG Evaluation Suite** | Synthetic evaluation of Hit Rate@K, MRR, generation faithfulness, citation accuracy | **10 / 10 (100%)** | **PASS** |
+| **ChromaDB Live Benchmark** | Real vectorstore dense retrieval, Cross-Encoder reranking, multi-tenant isolation | **5 / 5 (100%)** | **PASS** |
 | **Frontend Production Build** | Production Vite compilation, minification, CSS bundling | **0 errors, clean** | **PASS** |
 | **Playwright E2E Suite** | End-to-end user journeys (landing, auth, dashboard, chat, research, citations, settings) | **12 / 12 (100%)** | **PASS** |
+| **Local Runtime Verification (Nov 8, 2026)** | Live FastAPI (port 8000), Vite (port 5173), registration, login, PDF streaming, cleanup | **All Probes Succeeded** | **PASS** |
 
 ---
 
@@ -67,5 +69,5 @@
 - **F-07 (Playwright CI Integration):** Original finding: Playwright tests are not part of the standard GitHub Actions workflow. **Remediated** with a dedicated `playwright-e2e` CI job in `.github/workflows/ci.yml` installing Chromium and uploading report artifacts.
 
 ### Preserved Operational Limitations
-- **Docker Verification Host:** Docker CLI was unavailable on the local Windows verification host (`CommandNotFoundException`). Container configurations are authored, linted, and verified, but runtime execution must occur on a Docker-equipped host.
-- **OpenRouter Free Tier Quota:** Live LLM integration tests require an active OpenRouter API key; gated offline via `RESEARCHIQ_RUN_LIVE_LLM_TESTS=1` to prevent `429 free-models-per-day` failures during standard CI runs.
+- **Docker Container Runtime Status:** **NOT VERIFIED — DOCKER IMAGE BUILD AND CONTAINER RUNTIME NOT EXECUTED.** Docker CLI was unavailable on the local Windows verification host (`CommandNotFoundException`). Container configurations (`backend/Dockerfile`, `frontend/Dockerfile`, and `docker-compose.yml`) are authored, linted, and audited, but runtime container build, healthcheck evaluation, and service communication must occur on a Docker-equipped host.
+- **OpenRouter Live LLM Integration Status:** **NOT VERIFIED IN THIS RELEASE AUDIT — LIVE EXTERNAL LLM REQUEST NOT EXECUTED.** External LLM requests were deliberately gated offline (`RESEARCHIQ_RUN_LIVE_LLM_TESTS=1`) during this audit to preserve API credit quotas. Existing automated tests and mocks do not establish successful live provider inference; executing a live request with an active API key and available quota is required to verify the external integration.

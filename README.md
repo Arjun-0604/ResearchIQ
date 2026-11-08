@@ -8,16 +8,57 @@
 ![LangGraph](https://img.shields.io/badge/LangGraph-0.2-FF6F00?logo=langchain&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-WAL_Mode-003B57?logo=sqlite&logoColor=white)
 ![ChromaDB](https://img.shields.io/badge/ChromaDB-Vector_Store-FF6B35)
-![Tests](https://img.shields.io/badge/Tests-135%2F135_passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-156%2F157_passing-brightgreen)
 ![Playwright](https://img.shields.io/badge/E2E-12%2F12_Playwright-2EAD33?logo=playwright&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-blue)
 
 **An enterprise-grade, agentic document intelligence and autonomous research platform.**<br/>
 Upload PDFs → Hybrid Retrieval (Dense + Lexical) → Cross-Encoder NLI Reranking → Claim-Level Citation Verification → Visual PDF Provenance → Autonomous Multi-Step LangGraph Research.
 
-[Features](#-key-features) · [Architecture](#-system-architecture) · [Deep Technical Pillars](#-deep-technical-pillars) · [Evaluation](#-rag-evaluation--benchmarking) · [Quick Start](#-quick-start) · [Docker Deployment](#-docker-deployment) · [Verification & Tests](#-testing--quality-assurance)
+[Status](#-final-verification-status--production-readiness-qualification) · [Features](#-key-features) · [Architecture](#-system-architecture) · [Deep Technical Pillars](#-deep-technical-pillars) · [Evaluation](#-rag-evaluation--benchmarking) · [Quick Start](#-quick-start) · [Docker Deployment](#-docker-deployment) · [Verification & Tests](#-testing--quality-assurance)
 
 </div>
+
+---
+
+## 🚦 Final Verification Status & Production Readiness Qualification
+
+> **Overall Project Status:**
+> **ResearchIQ Version 1 — Development Complete, GitHub Published, Local Runtime Verified. External LLM and Docker Runtime Verification Pending.**
+
+To provide an accurate, transparent engineering baseline for reviewers and contributors, the current status of ResearchIQ is categorized across four distinct verification tiers:
+
+### 1. Implemented Features
+- **Full Phase 0–8 Architecture:** Native PDF text extraction & OCR fallback, hybrid dense + lexical retrieval, cross-encoder NLI reranking (`nli-deberta-v3-small`), claim-level veracity classification, visual PDF provenance highlighting in React/PDF.js, autonomous LangGraph agentic research graph with web fallback, Server-Sent Events (SSE) streaming, SQLite Write-Ahead Logging (WAL), sliding-window rate limiting with anti-spoofing proxy defense, additive token and cost telemetry persistence (`UsageTelemetry`), and hardened Content Security Policy (`script-src 'self'`).
+- **Container Configurations:** Multi-stage Dockerfiles (`backend/Dockerfile`, `frontend/Dockerfile`), `nginx.conf` reverse proxy, and `docker-compose.yml`.
+
+### 2. Verified Through Automated Tests
+- **Backend Test Suite (pytest):** **156 passed, 1 skipped** across 25 modules in standard offline execution mode (exit code 0).
+- **Frontend Production Build:** Vite v5.4.21 transformed 1,761 modules into production assets with zero errors (13.68s).
+- **Playwright E2E Suite:** **12 passed, 0 failed** in Chromium (20.7s) validating complete user journeys from landing to auth, uploads, chat streaming, research dossiers, and visual PDF citation provenance.
+- **Retrieval Benchmark:** Live ChromaDB dense search and Cross-Encoder reranking benchmark passed with MRR 1.000 and Precision@1 1.000 (`test_chromadb_retrieval_benchmark.py`).
+
+### 3. Verified Through Real Local Application Runtime Testing (Nov 8, 2026)
+- **Backend Runtime:** FastAPI / Uvicorn server started on `http://127.0.0.1:8000`, completed lifespan startup, and responded with HTTP 200 OK (`{"status": "healthy", "database": "connected"}`).
+- **Frontend Runtime:** Vite web server started on `http://127.0.0.1:5173`, delivering the Single Page Application (HTTP 200 OK).
+- **Authentication Lifecycle:** User registration, password verification, login, JWT issuance, profile inspection (`/api/auth/me`), and account deletion verified with HTTP 200 OK.
+- **Document & Workspace APIs:** Authenticated document listing, workspace stats, conversation listing, and research tasks responded successfully with HTTP 200 OK.
+- **PDF Upload, Processing & Streaming:** Synthetic test PDF uploaded, ingested, verified via streaming endpoint (`GET /api/documents/{id}/file` returning `application/pdf`), and cleanly deleted without residual files.
+- **Browser Interaction & Viewer:** Playwright Chromium tests verified that clicking citation badges opens the accessible PDF Viewer dialog and navigates directly to the cited page (2/2 passed).
+- **Zero Server Errors:** No HTTP 500 errors or unhandled exceptions occurred in backend or browser console logs. Both daemon test servers were stopped cleanly with ports released.
+- *Note:* This constitutes successful **local runtime verification**, not proof of public production deployment.
+
+### 4. Features Not Yet Verified in a Real External Production Environment
+
+> [!WARNING]
+> #### OpenRouter Live LLM Integration Status
+> **NOT VERIFIED IN THIS RELEASE AUDIT — LIVE EXTERNAL LLM REQUEST NOT EXECUTED.**
+> The external OpenRouter API integration is implemented in application code and verified via unit tests and synthetic mocks. However, live external inference requests were deliberately gated during this release audit to preserve API credit quotas. Existing automated tests and mocks do not establish successful live provider inference. A successful live request using a valid API key with positive quota is still required to verify the external integration. No claim of successful live LLM generation is made in this release audit.
+
+> [!WARNING]
+> #### Docker Container Runtime Status
+> **NOT VERIFIED — DOCKER IMAGE BUILD AND CONTAINER RUNTIME NOT EXECUTED.**
+> Dockerfiles and `docker-compose.yml` configurations are authored, linted, and audited. However, the Docker CLI/daemon was unavailable on the local verification host machine (`CommandNotFoundException`). Static configuration review does not prove successful image building, container startup, healthcheck transitions, or inter-container networking. Actual container execution remains unverified until run on a Docker-equipped host. ResearchIQ is not currently claimed as Docker-deployed or production-deployed.
 
 ---
 
@@ -224,7 +265,11 @@ npm run dev
 
 ## 🐳 Docker Deployment
 
-ResearchIQ is fully containerized with persistent named volumes and unprivileged users:
+ResearchIQ includes multi-stage container configurations with persistent named volumes, unprivileged users, and NGINX reverse-proxy:
+
+> [!NOTE]
+> **Container Runtime Status:** **NOT VERIFIED — DOCKER IMAGE BUILD AND CONTAINER RUNTIME NOT EXECUTED.**
+> Container configurations (`backend/Dockerfile`, `frontend/Dockerfile`, and `docker-compose.yml`) are authored and audited. However, runtime container execution was not performed on the Windows verification host machine. Testing containerized startup must occur on a Docker-equipped host.
 
 ```bash
 # 1. Prepare production environment file
@@ -247,7 +292,7 @@ curl http://localhost:8000/health
 ResearchIQ enforces high testing standards across unit, integration, security, and browser levels:
 
 ```bash
-# Run the complete backend test suite (135 tests)
+# Run the complete backend test suite (157 items — 156 passed, 1 skipped)
 cd backend
 python -m pytest tests -v
 
@@ -293,8 +338,8 @@ node node_modules/@playwright/test/cli.js test --reporter=list
 - **F-07 (Playwright CI Integration):** Original finding: Playwright tests are not part of the standard GitHub Actions workflow. **Remediated** with a dedicated `playwright-e2e` CI job in `.github/workflows/ci.yml` installing Chromium and uploading report artifacts.
 
 ### Preserved Operational Limitations
-- **Docker Host Environment:** Docker CLI was unavailable on the local Windows verification host (`CommandNotFoundException`). Container configurations are authored, linted, and verified, but runtime execution must occur on a Docker-equipped host.
-- **OpenRouter Free Tier Quota:** Live LLM integration tests require active OpenRouter credits; gated offline via `RESEARCHIQ_RUN_LIVE_LLM_TESTS=1` to prevent `429 free-models-per-day` failures during standard CI runs.
+- **Docker Container Runtime Status:** **NOT VERIFIED — DOCKER IMAGE BUILD AND CONTAINER RUNTIME NOT EXECUTED.** Docker CLI was unavailable on the local Windows verification host (`CommandNotFoundException`). Container configurations are authored, linted, and audited, but runtime container build and execution must occur on a Docker-equipped host.
+- **OpenRouter Live LLM Integration Status:** **NOT VERIFIED IN THIS RELEASE AUDIT — LIVE EXTERNAL LLM REQUEST NOT EXECUTED.** Gated offline via `RESEARCHIQ_RUN_LIVE_LLM_TESTS=1` to preserve API credit quotas. Existing automated tests and mocks do not establish successful live provider inference; a successful live request with an active API key and available quota is required to verify the external integration.
 
 ---
 

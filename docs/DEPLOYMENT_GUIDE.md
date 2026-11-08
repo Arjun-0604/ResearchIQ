@@ -3,6 +3,14 @@
 **Target Application:** ResearchIQ — AI Research Document Agent
 **Last Updated:** November 2026
 
+> [!IMPORTANT]
+> **Production Readiness Qualification:**
+> **ResearchIQ Version 1 — Development Complete, GitHub Published, Local Runtime Verified. External LLM and Docker Runtime Verification Pending.**
+>
+> - **Local Runtime Verification (Nov 8, 2026):** Verified live FastAPI backend (port 8000), Vite frontend (port 5173), healthchecks, user authentication, PDF streaming, and Playwright browser citation provenance.
+> - **Docker Container Runtime Status:** **NOT VERIFIED — DOCKER IMAGE BUILD AND CONTAINER RUNTIME NOT EXECUTED.** Docker configurations are authored and linted, but runtime container build and execution have not been executed on a Docker host.
+> - **OpenRouter Live LLM Status:** **NOT VERIFIED IN THIS RELEASE AUDIT — LIVE EXTERNAL LLM REQUEST NOT EXECUTED.** External LLM requests were gated offline to preserve API credits.
+
 ---
 
 ## 1. Architectural Overview & Hosting Requirements
@@ -211,7 +219,7 @@ asyncio.run(run())
 ### 8.3 Content Security Policy Directives (Audit Finding F-06)
 Both NGINX and the FastAPI ASGI application emit strict Content-Security-Policy headers:
 - `default-src 'self';`
-- `script-src 'self' 'unsafe-inline';`
+- `script-src 'self';` (Production NGINX and production ASGI enforce `'self'` without `'unsafe-inline'`)
 - `style-src 'self' 'unsafe-inline';`
 - `img-src 'self' data: blob:;`
 - `font-src 'self' data:;`

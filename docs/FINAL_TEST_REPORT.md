@@ -1,7 +1,7 @@
 # ResearchIQ — Final Test Report
 **Release Milestone:** Phase 8 Final Verification & Deployment Readiness
 **Report Date:** November 2026
-**Status:** AUTOMATED SUITE VERIFIED & PASSING (156 PASSED, 1 SKIPPED, 0 FAILED)
+**Status:** AUTOMATED & LOCAL RUNTIME VERIFIED (156 PASSED, 1 SKIPPED) — EXTERNAL LLM & DOCKER RUNTIME PENDING
 
 ---
 
@@ -29,6 +29,7 @@ This report establishes the final quality assurance and verification baseline fo
 | **RAG Evaluation Suite** | `pytest (Evaluation Metrics)` | **10** | **10** | **0** | **0** | **PASS** |
 | **Frontend Production Build** | `Vite 5.4.21 / Rollup` | **1,761 modules** | **Clean** | **0** | **0** | **PASS** |
 | **Playwright E2E Suite** | `@playwright/test (Chromium)` | **12** | **12** | **0** | **0** | **PASS** |
+| **Local Runtime Verification (Nov 8, 2026)** | `FastAPI (8000), Vite (5173), Auth, PDF` | **12 Probes** | **12** | **0** | **0** | **PASS** |
 
 > [!NOTE]
 > **Test Architecture & Provider Quota Isolation:**
@@ -140,12 +141,16 @@ Running 12 tests using 2 workers
 
 ## 6. Container Runtime Status
 
+> [!WARNING]
+> **Container Qualification Status:** **NOT VERIFIED — DOCKER IMAGE BUILD AND CONTAINER RUNTIME NOT EXECUTED.**
+> Dockerfiles and `docker-compose.yml` are authored, linted, and reviewed. However, Docker CLI/daemon was unavailable on the local verification host machine (`CommandNotFoundException`). Static configuration review does not prove successful image compilation, container startup, healthcheck monitoring, or inter-container networking. Actual container builds and runtime execution must be run on a Docker-equipped host. ResearchIQ is not claimed as Docker-deployed or production-deployed.
+
 | Component | Status | Notes |
 | :--- | :--- | :--- |
 | **`backend/Dockerfile`** | **Authored & Audited** | Unprivileged `appuser` (UID 10001), curl healthcheck, persistent directory setup. |
 | **`frontend/Dockerfile`** | **Authored & Audited** | Multi-stage Node/NGINX build, gzip compression, 1-year asset caching, security headers. |
 | **`docker-compose.yml`** | **Authored & Audited** | Health-dependent startup, named volumes (`backend_data`, `backend_chroma`, `backend_uploads`), secret guards. |
-| **Host Runtime Execution** | **Unverified (Host Constraint)** | Docker CLI is not installed on the Windows host machine; image build and container runtime must execute on a Docker-equipped host. |
+| **Host Runtime Execution** | **NOT VERIFIED** | Docker CLI not available on local Windows host; container image build and execution pending Docker host. |
 
 ---
 
@@ -159,3 +164,27 @@ The evaluation benchmark in [`backend/tests/test_rag_evaluation.py`](file:///C:/
 
 > [!NOTE]
 > **Evaluation Boundary:** These results confirm that the mathematical metric implementations and evaluation pipelines function correctly. They represent synthetic benchmark scores against curated ground-truth fixtures and must not be misrepresented as dynamic retrieval accuracy on an uncurated live production corpus.
+
+---
+
+## 8. Local Application Runtime Verification (November 8, 2026)
+
+A live end-to-end local runtime verification was executed against the active applications on local loopback:
+- **Backend Launch:** FastAPI / Uvicorn server started cleanly on `http://127.0.0.1:8000`, completed lifespan initialization, loaded cached models, and reported `Application startup complete`.
+- **Frontend Launch:** Vite web server started on `http://127.0.0.1:5173`, serving the Single Page Application bundle (HTTP 200 OK).
+- **Healthcheck & CSP:** `GET /health` returned HTTP 200 OK (`{"status": "healthy", "database": "connected"}`) with production Content Security Policy (`script-src 'self'`).
+- **User Authentication:** Registered and logged in an ephemeral user; verified JWT access token issuance and user profile retrieval (`GET /api/auth/me`).
+- **Document & Workspace APIs:** `GET /api/documents/`, `GET /api/documents/stats`, `GET /api/chat/conversations`, and `GET /api/research/` responded with HTTP 200 OK.
+- **PDF Upload, Streaming & Cleanup:** Uploaded synthetic test PDF, verified indexing, verified byte streaming via `GET /api/documents/{id}/file` (`application/pdf`), and cleanly deleted test document and user account.
+- **Browser PDF Citation Provenance:** Verified via Playwright Chromium tests (2/2 passed) that clicking citation triggers opens the accessible PDF Viewer modal and navigates directly to the cited page.
+- **Server Health:** Zero HTTP 500 errors or unhandled exceptions occurred in backend or browser logs. Servers were stopped cleanly and ports released.
+- *Boundary:* This represents successful **local runtime verification**, not proof of public production deployment.
+
+---
+
+## 9. External LLM Provider Verification Boundary
+
+> [!WARNING]
+> #### OpenRouter Live LLM Integration Status
+> **NOT VERIFIED IN THIS RELEASE AUDIT — LIVE EXTERNAL LLM REQUEST NOT EXECUTED.**
+> The external OpenRouter API integration is implemented in application code and verified via unit tests and synthetic mocks. However, live external inference requests were deliberately gated during this release audit (`RESEARCHIQ_RUN_LIVE_LLM_TESTS=1`) to preserve API credit quotas. Existing automated tests and mocks do not establish successful live provider inference. A successful live request using a valid API key with positive quota is still required to verify the external integration. No claim of successful live LLM generation is made in this release audit.
