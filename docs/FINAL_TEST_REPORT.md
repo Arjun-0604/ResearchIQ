@@ -1,7 +1,7 @@
 # ResearchIQ — Final Test Report
 **Release Milestone:** Phase 8 Final Verification & Deployment Readiness
 **Report Date:** November 2026
-**Status:** AUTOMATED SUITE VERIFIED & PASSING (134 PASSED, 1 SKIPPED, 0 FAILED)
+**Status:** AUTOMATED SUITE VERIFIED & PASSING (156 PASSED, 1 SKIPPED, 0 FAILED)
 
 ---
 
@@ -19,7 +19,11 @@ This report establishes the final quality assurance and verification baseline fo
 
 | Test Layer | Test Runner / Framework | Total Items | Passed | Failed | Skipped | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Backend Automated Pytest Suite** | `pytest 9.2.0 (Python 3.12)` | **135** | **134** | **0** | **1** | **PASS (Exit 0)** |
+| **Backend Automated Pytest Suite** | `pytest 9.2.0 (Python 3.12)` | **157** | **156** | **0** | **1** | **PASS (Exit 0)** |
+| **ChromaDB Live Benchmark (F-01)** | `pytest (Real Vector Store)` | **5** | **5** | **0** | **0** | **PASS** |
+| **Telemetry & Migration (F-02)** | `pytest (Schema, Stream, Summary)` | **9** | **9** | **0** | **0** | **PASS** |
+| **Rate Limiter & CSP (F-04, F-06)** | `pytest (Proxy, Prod CSP, Dev CSP)` | **5** | **5** | **0** | **0** | **PASS** |
+| **Task Cancellation Lifecycle (F-05)** | `pytest (Async Tasks)` | **3** | **3** | **0** | **0** | **PASS** |
 | **Security Hardening Suite** | `pytest (Phase 7 & F-03)` | **18** | **18** | **0** | **0** | **PASS** |
 | **Production Readiness Suite** | `pytest (Phase 8 Readiness)` | **6** | **6** | **0** | **0** | **PASS** |
 | **RAG Evaluation Suite** | `pytest (Evaluation Metrics)` | **10** | **10** | **0** | **0** | **PASS** |
@@ -28,22 +32,23 @@ This report establishes the final quality assurance and verification baseline fo
 
 > [!NOTE]
 > **Test Architecture & Provider Quota Isolation:**
-> 134 out of 135 backend tests run completely offline and in-system with zero external cloud dependencies.
+> 156 out of 157 backend tests run completely offline and in-system with zero external cloud dependencies.
 > Exactly 1 integration test (`test_stage5_rag_retrieval_and_answer_quality`) requires an active external OpenRouter API connection with positive credit quota. This test is gated via `RESEARCHIQ_RUN_LIVE_LLM_TESTS=1` and is safely skipped in standard/offline test runs to prevent test failures when provider daily free quotas (`free-models-per-day`) are exhausted.
 
 ---
 
-## 3. Detailed Backend Test Suite Breakdown (135 Tests)
+## 3. Detailed Backend Test Suite Breakdown (157 Items)
 
 ```text
 ============================= test session starts =============================
 platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0
 rootdir: C:\Users\sri20\Downloads\ai-research-document-agent-main\ai-research-document-agent-main
 plugins: anyio-4.15.1, langsmith-0.14.16
-collected 135 items
+collected 157 items
 
 backend/tests/test_auth_flow.py (2 tests) .............................. PASSED
 backend/tests/test_auth_service.py (2 tests) ........................... PASSED
+backend/tests/test_chromadb_retrieval_benchmark.py (5 tests) .......... PASSED
 backend/tests/test_citation_verifier.py (10 tests) ..................... PASSED
 backend/tests/test_dependencies.py (5 tests) ........................... PASSED
 backend/tests/test_document_pipeline.py (1 test) ....................... PASSED
@@ -54,6 +59,7 @@ backend/tests/test_phase6_citation_provenance.py (13 tests) ............ PASSED
 backend/tests/test_phase7_security_hardening.py (18 tests) ............. PASSED
 backend/tests/test_phase8_production_readiness.py (6 tests) ............ PASSED
 backend/tests/test_rag_evaluation.py (10 tests) ........................ PASSED
+backend/tests/test_rate_limiter_security.py (5 tests) .................. PASSED
 backend/tests/test_reranker.py (8 tests) ............................... PASSED
 backend/tests/test_research_graph.py (11 tests) ........................ PASSED
 backend/tests/test_retriever_cleanup.py (2 tests) ...................... PASSED
@@ -66,10 +72,12 @@ backend/tests/test_stage5_stage6_rag_research.py (2 tests):
   - test_stage5_rag_retrieval_and_answer_quality ....................... SKIPPED (Requires live LLM quota)
   - test_stage6_langgraph_research_workflow_and_export ................. PASSED
 backend/tests/test_stage7_api_contract.py (3 tests) .................... PASSED
-backend/tests/test_summarize_errors.py (1 test) ........................ PASSED
-backend/tests/test_validation.py (1 test) .............................. PASSED
+backend/tests/test_summarize_errors.py (5 tests) ....................... PASSED
+backend/tests/test_task_cancellation.py (3 tests) ...................... PASSED
+backend/tests/test_telemetry.py (9 tests) .............................. PASSED
+backend/tests/test_validation.py (6 tests) ............................. PASSED
 
-================= 134 passed, 1 skipped, 6 warnings in 53.56s =================
+============ 156 passed, 1 skipped, 2 warnings in 61.99s ============
 ```
 
 ### Opt-In Live LLM Integration Testing Command

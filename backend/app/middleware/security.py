@@ -15,6 +15,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     - X-Frame-Options: DENY
     - Referrer-Policy: strict-origin-when-cross-origin
     - X-XSS-Protection: 1; mode=block
+    - Content-Security-Policy (CSP - Audit Finding F-06)
     """
     async def dispatch(self, request: Request, call_next):
         response: Response = await call_next(request)
@@ -22,6 +23,24 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["X-XSS-Protection"] = "1; mode=block"
+
+        is_dev = getattr(settings, "ENVIRONMENT", "production").lower() in ("development", "dev", "local")
+        connect_src = "connect-src 'self' http://localhost:8000 ws://localhost:5173 https://unpkg.com;" if is_dev else "connect-src 'self' https://unpkg.com;"
+        script_src = "script-src 'self' 'unsafe-inline';" if is_dev else "script-src 'self';"
+
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            f"{script_src} "
+            "style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob:; "
+            "font-src 'self' data:; "
+            f"{connect_src} "
+            "worker-src 'self' blob:; "
+            "object-src 'none'; "
+            "frame-ancestors 'none'; "
+            "base-uri 'self'; "
+            "form-action 'self';"
+        )
         return response
 
 
@@ -71,8 +90,23 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
         max_requests, window_seconds = matched_rule
 
-        # Identify client (prefer Authorization token subject if present, otherwise direct client IP)
-        client_ip = request.client.host if request.client else "unknown"
+        # Identify client with trusted proxy spoofing protection (F-04)
+        direct_ip = request.client.host if request.client else "unknown"
+        trusted_proxies = getattr(settings, "trusted_proxies_list", ["127.0.0.1", "::1"])
+
+        if direct_ip in trusted_proxies:
+            forwarded = request.headers.get("x-forwarded-for")
+            real_ip = request.headers.get("x-real-ip")
+            if forwarded:
+                client_ip = forwarded.split(",")[0].strip()
+            elif real_ip:
+                client_ip = real_ip.strip()
+            else:
+                client_ip = direct_ip
+        else:
+            # Untrusted direct client: NEVER trust client-supplied forwarded headers to prevent spoofing
+            client_ip = direct_ip
+
         auth_header = request.headers.get("authorization", "")
         client_identifier = f"{auth_header[-16:]}" if len(auth_header) > 20 else client_ip
         storage_key = f"{method}:{path}:{client_identifier}"

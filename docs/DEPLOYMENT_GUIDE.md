@@ -174,3 +174,48 @@ tar -czvf "researchiq_backup_${BACKUP_DATE}.tar.gz" \
 - [x] **Path Traversal Protection:** Uploaded filenames stripped of traversal tokens and isolated by UUID.
 - [x] **Bcrypt Boundary Validation:** Passwords exceeding 72 UTF-8 bytes are rejected prior to hashing.
 - [x] **Cross-Tenant IDOR Guard:** All document retrieval and research queries enforced by `user_id` ownership constraints.
+- [x] **Content Security Policy (CSP):** Restrictive CSP configured across NGINX and ASGI middleware, accommodating PDF.js web workers.
+- [x] **Background Task Cancellation:** Explicit cancellation endpoint releases resources upon user abort.
+
+---
+
+## 8. Multi-Worker Scaling & Telemetry Migrations
+
+### 8.1 Rate Limiting & Multi-Worker Prerequisites (Audit Finding F-04)
+By default, the backend container runs with a single ASGI worker (`SERVER_WORKERS=1`, `--workers 1`). This is because the sliding-window rate limiter stores request timestamps in application process memory:
+- **Single-Worker Operation:** Standard deployment mode. High async concurrency is handled via Python's asyncio event loop.
+- **Horizontal Scaling Prerequisite:** To scale horizontally across multiple Uvicorn workers or container replicas, operators must:
+  1. Provision a shared Redis instance (e.g. AWS ElastiCache, Redis Cloud, or a containerized Redis instance).
+  2. Set `REDIS_URL=redis://:<password>@<redis_host>:6379/0` and `RATE_LIMIT_STORAGE=redis` in backend environment variables.
+  3. Configure `RATE_LIMIT_TRUSTED_PROXIES` with reverse-proxy CIDRs/IPs so client IP extraction is not vulnerable to forged `X-Forwarded-For` headers.
+
+### 8.2 Additive Database Migration Procedure (Audit Finding F-02)
+To apply the additive token telemetry schema migration on existing installations:
+```bash
+# Execute safe additive migration
+python -c "
+import asyncio
+from app.database.sqlite import init_db, get_engine
+from app.database.migrations.add_telemetry import upgrade
+
+async def run():
+    await init_db()
+    async with get_engine().begin() as conn:
+        await upgrade(conn)
+    print('Telemetry schema migration completed successfully.')
+
+asyncio.run(run())
+"
+```
+
+### 8.3 Content Security Policy Directives (Audit Finding F-06)
+Both NGINX and the FastAPI ASGI application emit strict Content-Security-Policy headers:
+- `default-src 'self';`
+- `script-src 'self' 'unsafe-inline';`
+- `style-src 'self' 'unsafe-inline';`
+- `img-src 'self' data: blob:;`
+- `font-src 'self' data:;`
+- `connect-src 'self' https://unpkg.com;`
+- `worker-src 'self' blob:;`
+- `object-src 'none';`
+- `frame-ancestors 'none';`

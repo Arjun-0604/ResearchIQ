@@ -16,6 +16,9 @@ logger = logging.getLogger(__name__)
 # In-memory listener queues for real-time task event streaming
 _task_listeners: dict[str, list[asyncio.Queue]] = {}
 
+# Active background task handles for explicit cancellation (Audit Finding F-05)
+_running_jobs: dict[str, asyncio.Task] = {}
+
 STEP_MAPPING = {
     "analyze_query": (1, "Understanding question & query analysis"),
     "retrieve_documents": (2, "Searching vector store documents"),
@@ -98,6 +101,19 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
         final_answer_text = res.get("executive_summary") or res.get("detailed_analysis", "")
         sources_list = res.get("sources", [])
 
+        # Extract/record research task telemetry (Audit Finding F-02)
+        telemetry_data = res.get("telemetry")
+        if not telemetry_data:
+            from app.ai.telemetry import extract_telemetry_from_response
+            from app.config.settings import settings
+            telemetry_data = extract_telemetry_from_response(
+                response=None,
+                model=settings.LLM_MODEL,
+                provider="openrouter",
+                prompt_text=question,
+                completion_text=final_answer_text
+            ).to_dict()
+
         async with session_scope() as session:
             result = await session.execute(select(ResearchTask).where(ResearchTask.id == task_id_str))
             t = result.scalars().first()
@@ -110,7 +126,24 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
                     t.sub_questions = sub_questions_result
                 t.final_answer = final_answer_text
                 t.citations = sources_list
+                t.telemetry = telemetry_data
                 t.updated_at = now
+
+                if telemetry_data and isinstance(telemetry_data, dict):
+                    from app.database.models import UsageTelemetry
+                    usage_audit = UsageTelemetry(
+                        user_id=str(t.user_id),
+                        task_type="research",
+                        reference_id=task_id_str,
+                        provider=telemetry_data.get("provider", "openrouter"),
+                        model=telemetry_data.get("model", settings.LLM_MODEL),
+                        prompt_tokens=telemetry_data.get("prompt_tokens", 0),
+                        completion_tokens=telemetry_data.get("completion_tokens", 0),
+                        total_tokens=telemetry_data.get("total_tokens", 0),
+                        estimated_cost_usd=telemetry_data.get("estimated_cost_usd", 0.0),
+                        usage_source=telemetry_data.get("usage_source", "estimated"),
+                    )
+                    session.add(usage_audit)
 
         await _broadcast_task_event(task_id_str, {
             "task_id": task_id_str,
@@ -119,8 +152,30 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
             "step_label": "Research complete",
             "result": res,
             "sub_questions": sub_questions_result,
+            "telemetry": telemetry_data,
             "timestamp": now.isoformat()
         })
+    except asyncio.CancelledError:
+        logger.info(f"Research job {task_id_str} was cancelled.")
+        now = datetime.now(timezone.utc)
+        try:
+            async with session_scope() as session:
+                result = await session.execute(select(ResearchTask).where(ResearchTask.id == task_id_str))
+                t = result.scalars().first()
+                if t and t.status not in ("complete", "failed"):
+                    t.status = "cancelled"
+                    t.current_step = "Research cancelled by user"
+                    t.updated_at = now
+
+            await _broadcast_task_event(task_id_str, {
+                "task_id": task_id_str,
+                "status": "cancelled",
+                "step_label": "Research cancelled by user",
+                "timestamp": now.isoformat()
+            })
+        except Exception as cleanup_err:
+            logger.warning(f"Error persisting cancellation state: {cleanup_err}")
+        raise
     except Exception as e:
         logger.error(f"Research task {task_id_str} failed: {e}")
         now = datetime.now(timezone.utc)
@@ -139,6 +194,8 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
             "error": str(e),
             "timestamp": now.isoformat()
         })
+    finally:
+        _running_jobs.pop(task_id_str, None)
 
 
 async def start_research(user_id: str, question: str, document_ids: list[str], mode: str) -> dict:
@@ -174,13 +231,14 @@ async def start_research(user_id: str, question: str, document_ids: list[str], m
 
     task_id_str = task_dict["id"]
 
-    # Launch research job asynchronously so real progress events stream to client
-    asyncio.create_task(_execute_research_job(
+    # Launch research job asynchronously so real progress events stream to client (tracked for cancellation)
+    bg_job = asyncio.create_task(_execute_research_job(
         task_id_str=task_id_str,
         question=question,
         user_id=user_id_str,
         document_ids=valid_doc_ids
     ))
+    _running_jobs[task_id_str] = bg_job
 
     return task_dict
 
@@ -206,3 +264,50 @@ async def get_research(research_id: str, user_id: str) -> dict:
         if str(task_obj.user_id) != user_id_str:
             raise HTTPException(status_code=403, detail="Forbidden")
         return task_obj.to_dict()
+
+
+async def cancel_research_task(research_id: str, user_id: str) -> dict:
+    """
+    Cancels an active background research task (Audit Finding F-05).
+    Releases execution handles and marks status as cancelled in SQLite.
+    """
+    user_id_str = str(validate_id(user_id, "user ID"))
+    task_id_str = str(validate_id(research_id, "research ID", status_code=status.HTTP_404_NOT_FOUND, error_detail="Research task not found"))
+
+    async with session_scope() as session:
+        result = await session.execute(select(ResearchTask).where(ResearchTask.id == task_id_str))
+        task_obj = result.scalars().first()
+        if not task_obj:
+            raise HTTPException(status_code=404, detail="Research task not found")
+        if str(task_obj.user_id) != user_id_str:
+            raise HTTPException(status_code=403, detail="Forbidden")
+
+        if task_obj.status in ("complete", "failed", "cancelled"):
+            return {
+                "task_id": task_id_str,
+                "status": task_obj.status,
+                "message": f"Task is already {task_obj.status}"
+            }
+
+        now = datetime.now(timezone.utc)
+        task_obj.status = "cancelled"
+        task_obj.current_step = "Research cancelled by user"
+        task_obj.updated_at = now
+
+    # Cancel running asyncio Task if executing
+    job = _running_jobs.pop(task_id_str, None)
+    if job and not job.done():
+        job.cancel()
+
+    await _broadcast_task_event(task_id_str, {
+        "task_id": task_id_str,
+        "status": "cancelled",
+        "step_label": "Research cancelled by user",
+        "timestamp": datetime.now(timezone.utc).isoformat()
+    })
+
+    return {
+        "task_id": task_id_str,
+        "status": "cancelled",
+        "message": "Research task cancelled successfully"
+    }

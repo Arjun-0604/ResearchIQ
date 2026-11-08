@@ -148,6 +148,7 @@ class Message(Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     sources: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     verification: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    telemetry: Mapped[Optional[dict]] = mapped_column(JSON, default=dict, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
 
     conversation = relationship("Conversation", back_populates="messages")
@@ -161,6 +162,7 @@ class Message(Base):
             "content": self.content,
             "sources": self.sources or [],
             "verification": self.verification or {},
+            "telemetry": self.telemetry or {},
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
 
@@ -182,6 +184,7 @@ class ResearchTask(Base):
     final_answer: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     citations: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     result: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    telemetry: Mapped[Optional[dict]] = mapped_column(JSON, default=dict, nullable=True)
     error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
@@ -211,8 +214,48 @@ class ResearchTask(Base):
             "final_answer": self.final_answer,
             "citations": self.citations or [],
             "result": self.result,
+            "telemetry": self.telemetry or {},
             "error": self.error or self.error_message,
             "error_message": self.error_message or self.error,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+class UsageTelemetry(Base):
+    """
+    Dedicated audit model storing token and cost telemetry per AI interaction.
+    Never stores confidential prompt payloads, secrets, or raw embeddings.
+    """
+    __tablename__ = "usage_telemetry"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: uuid4().hex)
+    user_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    task_type: Mapped[str] = mapped_column(String(50), nullable=False)  # "chat", "research", "summary"
+    reference_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    provider: Mapped[str] = mapped_column(String(100), default="openrouter", nullable=False)
+    model: Mapped[str] = mapped_column(String(100), nullable=False)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    estimated_cost_usd: Mapped[float] = mapped_column(nullable=False, default=0.0)
+    usage_source: Mapped[str] = mapped_column(String(50), default="provider_reported", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    user = relationship("User")
+
+    def to_dict(self) -> dict:
+        return {
+            "id": str(self.id),
+            "user_id": str(self.user_id),
+            "task_type": self.task_type,
+            "reference_id": self.reference_id,
+            "provider": self.provider,
+            "model": self.model,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "total_tokens": self.total_tokens,
+            "estimated_cost_usd": self.estimated_cost_usd,
+            "usage_source": self.usage_source,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
         }

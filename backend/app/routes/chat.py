@@ -8,7 +8,8 @@ from sqlalchemy import select, delete
 from app.utils.dependencies import get_current_user
 from app.schemas.chat import ChatRequest, RenameConversationRequest
 from app.database.sqlite import session_scope
-from app.database.models import Conversation, Message, Document
+from app.database.models import Conversation, Message, Document, UsageTelemetry
+from app.config.settings import settings
 from app.models.conversation import conversation_response, message_response
 from app.ai import rag_chain
 from app.ai.llm import get_llm, handle_llm_exception, LLMError
@@ -78,6 +79,8 @@ async def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
     sources = answer_data.get("sources", [])
     verification = answer_data.get("verification", {})
 
+    telemetry = answer_data.get("telemetry", {})
+
     async with session_scope() as session:
         user_msg = Message(
             conversation_id=conv_id_str,
@@ -91,10 +94,27 @@ async def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
             content=answer,
             sources=sources,
             verification=verification,
+            telemetry=telemetry,
             created_at=datetime.now(timezone.utc)
         )
         session.add(user_msg)
         session.add(asst_msg)
+        await session.flush()
+
+        if telemetry and isinstance(telemetry, dict):
+            usage_audit = UsageTelemetry(
+                user_id=user_id,
+                task_type="chat",
+                reference_id=asst_msg.id,
+                provider=telemetry.get("provider", "openrouter"),
+                model=telemetry.get("model", settings.LLM_MODEL),
+                prompt_tokens=telemetry.get("prompt_tokens", 0),
+                completion_tokens=telemetry.get("completion_tokens", 0),
+                total_tokens=telemetry.get("total_tokens", 0),
+                estimated_cost_usd=telemetry.get("estimated_cost_usd", 0.0),
+                usage_source=telemetry.get("usage_source", "estimated"),
+            )
+            session.add(usage_audit)
 
         result = await session.execute(select(Conversation).where(Conversation.id == conv_id_str))
         conv_obj = result.scalars().first()
@@ -105,6 +125,7 @@ async def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
         "answer": answer,
         "sources": sources,
         "verification": verification,
+        "telemetry": telemetry,
         "conversation_id": conv_id_str
     }
 
@@ -226,6 +247,7 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
 
         # Step 2: Stream tokens
         full_answer = []
+        token_usage_accumulated = None
         try:
             llm = get_llm(temperature=0.2, streaming=True)
             async for token_chunk in llm.astream(messages):
@@ -233,12 +255,50 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
                 if token_text:
                     full_answer.append(token_text)
                     yield f"event: token\ndata: {json.dumps({'content': token_text})}\n\n"
+                if hasattr(token_chunk, "usage_metadata") and token_chunk.usage_metadata:
+                    token_usage_accumulated = token_chunk.usage_metadata
+                elif hasattr(token_chunk, "response_metadata") and token_chunk.response_metadata:
+                    meta = token_chunk.response_metadata
+                    if "token_usage" in meta or "usage" in meta:
+                        token_usage_accumulated = meta.get("token_usage") or meta.get("usage")
         except Exception as exc:
             err = handle_llm_exception(exc, action_name="streaming question answering")
             yield f"event: error\ndata: {json.dumps({'detail': err.message, 'status_code': err.status_code})}\n\n"
             return
 
         final_text = "".join(full_answer)
+
+        # Extract/calculate token telemetry for streaming chat (Audit Finding F-02)
+        from app.ai.telemetry import TokenTelemetry, calculate_cost_usd, extract_telemetry_from_response
+        full_prompt_text = "\n".join([str(m.content) for m in messages])
+
+        telemetry_rec = None
+        if token_usage_accumulated and isinstance(token_usage_accumulated, dict):
+            prompt_tok = token_usage_accumulated.get("input_tokens") or token_usage_accumulated.get("prompt_tokens", 0)
+            comp_tok = token_usage_accumulated.get("output_tokens") or token_usage_accumulated.get("completion_tokens", 0)
+            tot_tok = token_usage_accumulated.get("total_tokens", prompt_tok + comp_tok)
+            if tot_tok > 0:
+                cost = calculate_cost_usd(settings.LLM_MODEL, prompt_tok, comp_tok)
+                telemetry_rec = TokenTelemetry(
+                    provider="openrouter",
+                    model=settings.LLM_MODEL,
+                    prompt_tokens=prompt_tok,
+                    completion_tokens=comp_tok,
+                    total_tokens=tot_tok,
+                    estimated_cost_usd=cost,
+                    usage_source="provider_reported"
+                )
+
+        if telemetry_rec is None:
+            telemetry_rec = extract_telemetry_from_response(
+                response=None,
+                model=settings.LLM_MODEL,
+                provider="openrouter",
+                prompt_text=full_prompt_text,
+                completion_text=final_text
+            )
+
+        telemetry_dict = telemetry_rec.to_dict()
 
         # Step 3: Run citation verification
         verification_data = verify_answer_citations(
@@ -262,17 +322,33 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
                 content=final_text,
                 sources=sources,
                 verification=verification_data,
+                telemetry=telemetry_dict,
                 created_at=datetime.now(timezone.utc)
             )
             session.add(user_msg)
             session.add(asst_msg)
+            await session.flush()
+
+            usage_audit = UsageTelemetry(
+                user_id=user_id,
+                task_type="chat_stream",
+                reference_id=asst_msg.id,
+                provider=telemetry_rec.provider,
+                model=telemetry_rec.model,
+                prompt_tokens=telemetry_rec.prompt_tokens,
+                completion_tokens=telemetry_rec.completion_tokens,
+                total_tokens=telemetry_rec.total_tokens,
+                estimated_cost_usd=telemetry_rec.estimated_cost_usd,
+                usage_source=telemetry_rec.usage_source,
+            )
+            session.add(usage_audit)
 
             res = await session.execute(select(Conversation).where(Conversation.id == conv_id_str))
             c = res.scalars().first()
             if c:
                 c.updated_at = datetime.now(timezone.utc)
 
-        yield f"event: done\ndata: {json.dumps({'status': 'complete'})}\n\n"
+        yield f"event: done\ndata: {json.dumps({'status': 'complete', 'telemetry': telemetry_dict})}\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 

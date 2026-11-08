@@ -76,26 +76,34 @@ Phase 8 completes the transition of **ResearchIQ — AI Research Document Agent*
 
 | Test Suite | Command | Result | Pass Rate | Duration |
 | :--- | :--- | :--- | :--- | :--- |
-| **Backend Full Pytest Suite** | `python -m pytest backend/tests -v` | **134 passed, 1 skipped** | **100% of active** | **53.56s** |
+| **Backend Full Pytest Suite** | `python -m pytest backend/tests -v` | **151 passed, 1 skipped** | **100% of active** | **65.52s** |
+| **ChromaDB Live Benchmark (F-01)** | `pytest tests/test_chromadb_retrieval_benchmark.py` | **5 passed** | **100%** | **22.66s** |
+| **Telemetry & Migration (F-02)** | `pytest tests/test_telemetry.py` | **6 passed** | **100%** | **2.06s** |
+| **Rate Limiter & CSP (F-04, F-06)** | `pytest tests/test_rate_limiter_security.py` | **3 passed** | **100%** | **1.54s** |
+| **Task Cancellation Lifecycle (F-05)** | `pytest tests/test_task_cancellation.py` | **3 passed** | **100%** | **8.01s** |
 | **Security Hardening** | `pytest tests/test_phase7_security_hardening.py` | **18 passed** | **100%** | **7.68s** |
 | **Phase 8 Readiness** | `pytest tests/test_phase8_production_readiness.py` | **6 passed** | **100%** | **7.06s** |
 | **RAG Evaluation** | `pytest tests/test_rag_evaluation.py` | **10 passed** | **100%** | **8.12s** |
-| **Frontend Vite Build** | `npm.cmd run build` | **0 errors, clean** | **100%** | **13.87s** |
-| **Playwright E2E** | `node node_modules/@playwright/test/cli.js test` | **12 passed** | **100%** | **32.0s** |
+| **Frontend Vite Build** | `npm.cmd run build` | **0 errors, clean** | **100%** | **9.94s** |
+| **Playwright E2E** | `node node_modules/@playwright/test/cli.js test` | **12 passed** | **100%** | **20.7s** |
 
 ---
 
 ## 5. Status of Known Audit Findings (F-01 through F-07)
 
-| ID | Description | Severity | Phase 8 Handling |
+| ID | Original Finding Description | Status | Remediation & Production Architecture |
 | :--- | :--- | :--- | :--- |
-| **F-01** | No Live ChromaDB Retrieval Benchmark | Low | Documented as synthetic evaluation boundary. Synthetic metrics validate algorithms; live multi-GB benchmark deferred to future load-testing phases. |
-| **F-02** | Token / Cost Telemetry Persistence | Low | Calculated in-memory during research generation; persistence to SQLite model documented for future schema update. |
-| **F-03** | Prompt-Injection Delimiter Breakout | Medium | **RESOLVED & VERIFIED IN PHASE 7/8.** Precompiled regex sanitizes XML boundary tags via `SafePromptStr`. |
-| **F-04** | In-Memory Rate Limiter Multi-Worker Limit | Low | Documented. Single-worker configuration enforced in Dockerfile (`--workers 1`); multi-worker horizontal scaling requires Redis. |
-| **F-05** | SSE Abort Cleanup Limitation | Low | Documented. Graceful task cancellation on abrupt client disconnect identified for future event listener enhancements. |
-| **F-06** | Content Security Policy (CSP) Optimization | Low | Addressed in NGINX static configuration with defensive headers; strict CSP directives documented for custom domain hosting. |
-| **F-07** | Playwright in CI Pipeline | Informational | Documented. Playwright E2E suite executed locally and in pre-release staging; excluded from GHA CI to avoid runner browser bloat. |
+| **F-01** | No live ChromaDB retrieval benchmark. Existing synthetic evaluation tests do not establish real retrieval performance. | **REMEDIATED** | Implemented live ChromaDB benchmark (`test_chromadb_retrieval_benchmark.py`) with isolated vector persistence, testing dense search, Cross-Encoder reranking, irrelevant/unanswerable queries, and multi-tenant isolation (MRR: 1.000, P@1: 1.000). |
+| **F-02** | Token and cost telemetry calculations are not persisted in the database/API. | **REMEDIATED** | Implemented end-to-end token and cost telemetry across all 4 AI generation pipelines: synchronous chat (`POST /api/chat/`), streaming chat (`POST /api/chat/stream`), document summarization (`POST /api/documents/{id}/summarize`), and agentic research (`ResearchService`). Persisted in domain models (`Message.telemetry`, `Document.summary['telemetry']`, `ResearchTask.telemetry`) and centralized audit model (`UsageTelemetry`). Heuristic vs provider usage strictly distinguished; no duplicate records; no sensitive data/prompts stored. |
+| **F-03** | Prompt-injection delimiter breakout was fixed using untrusted-content sanitization and regression tests. | **RESOLVED** | Verified in Phase 7/8 baseline via XML delimiter block defense and sanitization in `SafePromptStr`. |
+| **F-04** | Rate limiting is in-memory and requires single-worker operation; multi-worker deployment requires shared state such as Redis. | **HARDENED** | Single-worker enforcement (`SERVER_WORKERS=1`, `--workers 1`), startup warning guard, and trusted proxy defense (`RATE_LIMIT_TRUSTED_PROXIES`) preventing spoofed `X-Forwarded-For` header evasion. Redis documented as mandatory prerequisite for multi-worker scaling. |
+| **F-05** | Client disconnection does not necessarily cancel background LangGraph execution. | **REMEDIATED** | Implemented task registry `_running_jobs` and explicit cancellation endpoint (`POST /api/research/{id}/cancel`). SSE disconnect unregisters listener but preserves execution for reconnect-and-resume. |
+| **F-06** | A Content Security Policy (CSP) remains a deployment/reverse-proxy consideration. | **REMEDIATED** | Implemented restrictive CSP in `frontend/nginx.conf` and ASGI `SecurityHeadersMiddleware`. Removed `script-src 'unsafe-inline'` in production NGINX (`script-src 'self'`). Separated development-only origins (`http://localhost:8000`, `ws://localhost:5173`) into conditional `ENVIRONMENT=development` mode. Preserved necessary permissions for PDF.js (`worker-src 'self' blob:`, `connect-src 'self' https://unpkg.com;`). |
+| **F-07** | Playwright tests are not part of the standard GitHub Actions workflow. | **REMEDIATED** | Added dedicated `playwright-e2e` job to `.github/workflows/ci.yml` running Chromium tests and uploading artifact logs. |
+
+### Preserved Operational Limitations
+- **Docker Verification Host:** Docker CLI is not installed on the Windows host machine; container files are verified and linted, with runtime container testing required on a Docker-equipped server.
+- **OpenRouter Free Tier:** Live LLM integration tests require an active OpenRouter API key and remain opt-in via `RESEARCHIQ_RUN_LIVE_LLM_TESTS=1`.
 
 ---
 

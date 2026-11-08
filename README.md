@@ -270,24 +270,31 @@ node node_modules/@playwright/test/cli.js test --reporter=list
 
 ## 🔒 Security Architecture
 
-- **Cross-Tenant IDOR Guard:** All document retrieval queries and research tasks enforce `Document.user_id == current_user.id`.
-- **Sliding-Window Rate Limiting:** In-memory rate limiting throttles `/login` (5/min), `/register` (5/min), `/upload` (10/min), and `/research` (20/min).
-- **PDF Magic Bytes:** Uploads validate `%PDF` file header signatures before saving to disk.
+- **Cross-Tenant IDOR Guard:** All document retrieval queries, chat sessions, and research tasks enforce `Document.user_id == current_user.id`.
+- **Sliding-Window Rate Limiting with Proxy Spoofing Defense:** In-memory rate limiting throttles `/login` (5/min), `/register` (5/min), `/upload` (10/min), and `/research` (20/min). Untrusted forwarded headers (`X-Forwarded-For`) are ignored unless sent by designated trusted reverse proxies.
+- **Content Security Policy (CSP):** Restrictive CSP configured across ASGI middleware and NGINX reverse-proxy (`default-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, `worker-src 'self' blob:`).
+- **Background Task Cancellation:** Explicit cancellation endpoint (`POST /api/research/{id}/cancel`) allows users to terminate running research tasks safely.
+- **PDF Magic Bytes Validation:** Uploads validate `%PDF` file header signatures before saving to disk.
 - **Path Traversal Defense:** `os.path.basename` neutralizes directory traversal sequences (`..`, `/`, `\`); prepends UUID hex identifiers.
 - **Defensive HTTP Headers:** Automatically emits `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`.
 - **Password Limit Enforced:** Passwords exceeding 72 UTF-8 bytes are rejected before bcrypt hashing.
 
 ---
 
-## 📋 Operational Observations & Limitations
+## 📋 Audit Findings & Operational Limitations
 
-The following non-blocking architectural items are preserved for future roadmap tracking:
-- **F-01 (Offline Benchmark Scope):** Evaluation suite runs against synthetic curated fixtures; live retrieval benchmarking against dynamic vector stores is deferred to future load-testing phases.
-- **F-02 (Token Telemetry Persistence):** Token consumption and cost telemetry are computed in-memory during research generation but are not yet persisted to SQLite models.
-- **F-04 (Distributed Rate Limiting):** The current sliding-window rate limiter is in-memory; horizontal scaling across multiple container replicas requires a distributed cache (e.g., Redis).
-- **F-05 (SSE Client Disconnect):** Abrupt client SSE disconnections do not immediately interrupt running background LangGraph asyncio tasks.
-- **F-06 (CSP Header Customization):** Content Security Policy is managed at reverse proxy level rather than via ASGI middleware.
-- **F-07 (Playwright CI Scope):** Playwright E2E browser tests run locally and in pre-release staging environments to prevent runner browser dependency bloat in standard GitHub Actions workflows.
+### Core Audit Findings (F-01 through F-07)
+- **F-01 (Live ChromaDB Retrieval Benchmark):** Original finding: No live ChromaDB retrieval benchmark; existing synthetic evaluation tests did not establish real retrieval performance. **Remediated** via `test_chromadb_retrieval_benchmark.py` running live ChromaDB ingestion, dense retrieval, and Cross-Encoder reranking across multi-tenant synthetic corpora (MRR: 1.000, Precision@1: 1.000). Controlled synthetic evaluation does not replace domain-specific production evaluations.
+- **F-02 (Token & Cost Telemetry Persistence):** Original finding: Token and cost telemetry calculations are not persisted in the database/API. **Remediated** via `TokenTelemetry` schema, cost estimation lookup, ORM columns on `messages` and `research_tasks`, `UsageTelemetry` model, and additive, reversible database migration (`add_telemetry.py`). Full persistence implemented across all 4 pipelines: synchronous chat, streaming chat (SSE), document summarization (map-reduce), and agentic research.
+- **F-03 (Prompt-Injection Delimiter Breakout):** Prompt-injection delimiter breakout was fixed in Phase 7 using untrusted-content sanitization (`SafePromptStr`) and verified with regression tests.
+- **F-04 (Rate-Limiter Single-Worker Operation):** Rate limiting is in-memory and requires single-worker operation (`--workers 1`); multi-worker deployment requires shared state such as Redis. Hardened against spoofed `X-Forwarded-For` headers with `RATE_LIMIT_TRUSTED_PROXIES`.
+- **F-05 (Background Task Cancellation & Reconnect Lifecycle):** Original finding: Client disconnection does not necessarily cancel background LangGraph execution. **Remediated** with explicit cancellation endpoint (`POST /api/research/{id}/cancel`) and task handle registry, while preserving autonomous execution on SSE disconnect to allow reconnecting clients to retrieve persisted results.
+- **F-06 (Content Security Policy):** Original finding: A Content Security Policy (CSP) remains a deployment/reverse-proxy consideration. **Remediated** with strict CSP directives configured in ASGI middleware and NGINX reverse proxy (`default-src 'self'`, `script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, `worker-src 'self' blob:`, `connect-src 'self' https://unpkg.com;`). Development-only localhost origins (`http://localhost:8000`, `ws://localhost:5173`) are isolated to development mode.
+- **F-07 (Playwright CI Integration):** Original finding: Playwright tests are not part of the standard GitHub Actions workflow. **Remediated** with a dedicated `playwright-e2e` CI job in `.github/workflows/ci.yml` installing Chromium and uploading report artifacts.
+
+### Preserved Operational Limitations
+- **Docker Host Environment:** Docker CLI was unavailable on the local Windows verification host (`CommandNotFoundException`). Container configurations are authored, linted, and verified, but runtime execution must occur on a Docker-equipped host.
+- **OpenRouter Free Tier Quota:** Live LLM integration tests require active OpenRouter credits; gated offline via `RESEARCHIQ_RUN_LIVE_LLM_TESTS=1` to prevent `429 free-models-per-day` failures during standard CI runs.
 
 ---
 

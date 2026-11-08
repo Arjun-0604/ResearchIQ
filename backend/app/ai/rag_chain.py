@@ -109,6 +109,16 @@ async def ask_question(
     except Exception as exc:
         raise handle_llm_exception(exc, action_name="question answering") from exc
 
+    # Extract token and cost telemetry (Audit Finding F-02)
+    from app.ai.telemetry import extract_telemetry_from_response
+    telemetry_record = extract_telemetry_from_response(
+        response=response,
+        model=settings.LLM_MODEL,
+        provider="openrouter",
+        prompt_text=system_content + "\n" + question,
+        completion_text=answer_text
+    )
+
     # Perform automated claim and citation verification
     verification_data = verify_answer_citations(
         answer=answer_text,
@@ -119,7 +129,8 @@ async def ask_question(
     return {
         "answer": answer_text,
         "sources": sources,
-        "verification": verification_data
+        "verification": verification_data,
+        "telemetry": telemetry_record.to_dict()
     }
 
 
@@ -144,6 +155,13 @@ async def summarize_document(user_id: str, document_id: str) -> dict[str, Any]:
     batches = [chunks[i:i + batch_size] for i in range(0, len(chunks), batch_size)]
     batch_summaries = []
 
+    from app.ai.telemetry import extract_telemetry_from_response, TokenTelemetry, calculate_cost_usd
+    from app.config.settings import settings
+
+    total_prompt_tokens = 0
+    total_completion_tokens = 0
+    all_provider_reported = True
+
     try:
         for batch in batches:
             batch_text = "\n\n".join(batch)
@@ -151,13 +169,49 @@ async def summarize_document(user_id: str, document_id: str) -> dict[str, Any]:
             res = await llm.ainvoke([HumanMessage(content=prompt)])
             batch_summaries.append(res.content)
 
+            batch_telem = extract_telemetry_from_response(
+                response=res,
+                model=settings.LLM_MODEL,
+                provider="openrouter",
+                prompt_text=prompt,
+                completion_text=res.content,
+            )
+            total_prompt_tokens += batch_telem.prompt_tokens
+            total_completion_tokens += batch_telem.completion_tokens
+            if batch_telem.usage_source != "provider_reported":
+                all_provider_reported = False
+
         combined_summaries = "\n\n".join(batch_summaries)
         final_prompt = FINAL_SUMMARY_PROMPT.format(summaries=combined_summaries)
         final_res = await llm.ainvoke([HumanMessage(content=final_prompt)])
+
+        final_telem = extract_telemetry_from_response(
+            response=final_res,
+            model=settings.LLM_MODEL,
+            provider="openrouter",
+            prompt_text=final_prompt,
+            completion_text=final_res.content,
+        )
+        total_prompt_tokens += final_telem.prompt_tokens
+        total_completion_tokens += final_telem.completion_tokens
+        if final_telem.usage_source != "provider_reported":
+            all_provider_reported = False
     except Exception as exc:
         if isinstance(exc, DocumentSummaryError):
             raise
         raise handle_rag_llm_exception(exc, action_name="summarization") from exc
+
+    tot_tokens = total_prompt_tokens + total_completion_tokens
+    cost_usd = calculate_cost_usd(settings.LLM_MODEL, total_prompt_tokens, total_completion_tokens)
+    telemetry_record = TokenTelemetry(
+        provider="openrouter",
+        model=settings.LLM_MODEL,
+        prompt_tokens=total_prompt_tokens,
+        completion_tokens=total_completion_tokens,
+        total_tokens=tot_tokens,
+        estimated_cost_usd=cost_usd,
+        usage_source="provider_reported" if all_provider_reported and tot_tokens > 0 else "estimated",
+    )
 
     try:
         content = final_res.content.strip()
@@ -167,6 +221,7 @@ async def summarize_document(user_id: str, document_id: str) -> dict[str, Any]:
             content = content[3:-3].strip()
         parsed = json.loads(content)
         if isinstance(parsed, dict) and parsed:
+            parsed["telemetry"] = telemetry_record.to_dict()
             return parsed
         raise DocumentSummaryError(
             "LLM returned an invalid summary structure. Please retry.",

@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import List, Union
+from typing import List, Union, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _env_path = Path(__file__).resolve().parent.parent.parent / ".env"
@@ -30,8 +30,21 @@ class Settings(BaseSettings):
     RERANKER_MAX_CANDIDATES: int = 50
     NLI_ENABLED: bool = True
     NLI_MODEL: str = "cross-encoder/nli-deberta-v3-small"
-    # Security: Rate Limiting
+    # Security: Rate Limiting & Proxy Configuration (Audit Finding F-04)
+    ENVIRONMENT: str = "production"
     RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_STORAGE: str = "memory"
+    REDIS_URL: Optional[str] = None
+    RATE_LIMIT_TRUSTED_PROXIES: Union[List[str], str] = "127.0.0.1,::1"
+    SERVER_WORKERS: int = 1
+
+    @property
+    def trusted_proxies_list(self) -> List[str]:
+        """Normalise RATE_LIMIT_TRUSTED_PROXIES to a list of strings."""
+        if isinstance(self.RATE_LIMIT_TRUSTED_PROXIES, str):
+            return [p.strip() for p in self.RATE_LIMIT_TRUSTED_PROXIES.split(",") if p.strip()]
+        return [str(p).strip() for p in self.RATE_LIMIT_TRUSTED_PROXIES if str(p).strip()]
+
     # Accept a list or a comma‑separated string for CORS origins
     CORS_ORIGINS: Union[List[str], str] = (
         "http://localhost:5173,http://127.0.0.1:5173,"

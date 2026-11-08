@@ -7,7 +7,8 @@ from app.schemas.document import CompareRequest
 from app.ai import rag_chain
 from app.ai.rag_chain import DocumentSummaryError, LLMError
 from app.database.sqlite import session_scope
-from app.database.models import Document
+from app.database.models import Document, UsageTelemetry
+from app.config.settings import settings
 from app.utils.validation import validate_id, validate_object_id
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
@@ -74,6 +75,23 @@ async def summarize(document_id: str, user: dict = Depends(get_current_user)):
         doc = result.scalars().first()
         if doc:
             doc.summary = summary
+
+        if summary and isinstance(summary, dict) and "telemetry" in summary:
+            t_info = summary["telemetry"]
+            if isinstance(t_info, dict):
+                usage_record = UsageTelemetry(
+                    user_id=user_id,
+                    task_type="summary",
+                    reference_id=doc_id_clean,
+                    provider=t_info.get("provider", "openrouter"),
+                    model=t_info.get("model", settings.LLM_MODEL),
+                    prompt_tokens=t_info.get("prompt_tokens", 0),
+                    completion_tokens=t_info.get("completion_tokens", 0),
+                    total_tokens=t_info.get("total_tokens", 0),
+                    estimated_cost_usd=t_info.get("estimated_cost_usd", 0.0),
+                    usage_source=t_info.get("usage_source", "estimated"),
+                )
+                session.add(usage_record)
 
     return summary
 

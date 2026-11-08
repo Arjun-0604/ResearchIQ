@@ -38,6 +38,16 @@ async def get_research(research_id: str, user: dict = Depends(get_current_user))
     return await research_service.get_research(research_id, user_id)
 
 
+@router.post("/{research_id}/cancel")
+async def cancel_research(research_id: str, user: dict = Depends(get_current_user)):
+    """
+    Explicitly cancels an active background research task (Audit Finding F-05).
+    Releases handles and updates task status to 'cancelled'.
+    """
+    user_id = str(user.get("id") or user.get("_id"))
+    return await research_service.cancel_research_task(research_id, user_id)
+
+
 @router.get("/{research_id}/events")
 async def get_research_events(research_id: str, user: dict = Depends(get_current_user)):
     """

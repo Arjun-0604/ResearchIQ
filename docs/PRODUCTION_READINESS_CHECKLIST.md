@@ -55,11 +55,17 @@
 
 ---
 
-## 5. Documented Operational Limitations (F-01 through F-07)
+## 5. Audit Findings & Operational Limitations (F-01 through F-07)
 
-- **F-01:** Synthetic fixture evaluation is not equivalent to live multi-gigabyte vector store retrieval benchmarking.
-- **F-02:** Token usage and cost metrics are calculated in-memory during research generation but not yet persisted to SQLite models.
-- **F-04:** Rate limiter is in-memory and not distributed across horizontal multi-server clusters; requires Redis for multi-instance scaling.
-- **F-05:** Abrupt client SSE disconnection does not immediately terminate background LangGraph asyncio tasks.
-- **F-06:** Content Security Policy (CSP) headers are not yet configured; `X-XSS-Protection` is maintained for legacy clients.
-- **F-07:** Playwright E2E browser tests run locally and in staging environments rather than standard headless GitHub Actions runners.
+### Core Audit Findings
+- **F-01 (Live ChromaDB Retrieval Benchmark):** Original finding: No live ChromaDB retrieval benchmark. Existing synthetic evaluation tests do not establish real retrieval performance. **Remediated** via `test_chromadb_retrieval_benchmark.py` running real ChromaDB ingestion, dense vector search, and Cross-Encoder reranking across multi-tenant synthetic corpora (MRR: 1.000, Precision@1: 1.000). Controlled synthetic evaluation does not replace domain-specific production evaluations.
+- **F-02 (Token & Cost Telemetry Persistence):** Original finding: Token and cost telemetry calculations are not persisted in the database/API. **Remediated** via `TokenTelemetry` schema, cost estimation lookup, ORM columns on `messages` and `research_tasks`, `UsageTelemetry` model, and additive, reversible database migration (`add_telemetry.py`). Full persistence implemented across all 4 pipelines: synchronous chat, streaming chat (SSE), document summarization (map-reduce), and agentic research.
+- **F-03 (Prompt-Injection Delimiter Breakout):** Original finding: Prompt-injection delimiter breakout was fixed using untrusted-content sanitization and regression tests. **Resolved & Verified** in Phase 7/8 via XML encapsulation and `SafePromptStr`.
+- **F-04 (Rate-Limiter Single-Worker Operation):** Original finding: Rate limiting is in-memory and requires single-worker operation; multi-worker deployment requires shared state such as Redis. **Hardened** via single-worker configuration (`SERVER_WORKERS=1`, `--workers 1`), startup warning guard, and trusted proxy handling (`RATE_LIMIT_TRUSTED_PROXIES`) preventing spoofed `X-Forwarded-For` header evasion. Redis documented as mandatory prerequisite for multi-worker scaling.
+- **F-05 (Background Task Cancellation & Reconnect Lifecycle):** Original finding: Client disconnection does not necessarily cancel background LangGraph execution. **Remediated** via task handle registry `_running_jobs` and explicit cancellation endpoint (`POST /api/research/{id}/cancel`). SSE disconnects unregister listeners but preserve execution for reconnect-and-resume.
+- **F-06 (Content Security Policy):** Original finding: A Content Security Policy (CSP) remains a deployment/reverse-proxy consideration. **Remediated** with strict CSP configured in ASGI middleware and NGINX reverse-proxy (`default-src 'self'`, `script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, `worker-src 'self' blob:`, `connect-src 'self' https://unpkg.com;`). Development-only localhost origins (`http://localhost:8000`, `ws://localhost:5173`) are isolated to development mode.
+- **F-07 (Playwright CI Integration):** Original finding: Playwright tests are not part of the standard GitHub Actions workflow. **Remediated** with a dedicated `playwright-e2e` CI job in `.github/workflows/ci.yml` installing Chromium and uploading report artifacts.
+
+### Preserved Operational Limitations
+- **Docker Verification Host:** Docker CLI was unavailable on the local Windows verification host (`CommandNotFoundException`). Container configurations are authored, linted, and verified, but runtime execution must occur on a Docker-equipped host.
+- **OpenRouter Free Tier Quota:** Live LLM integration tests require an active OpenRouter API key; gated offline via `RESEARCHIQ_RUN_LIVE_LLM_TESTS=1` to prevent `429 free-models-per-day` failures during standard CI runs.

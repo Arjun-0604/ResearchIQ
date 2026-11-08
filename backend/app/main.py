@@ -1,8 +1,11 @@
+import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config.settings import settings
 from app.database.sqlite import init_db, close_db, is_database_connected
+
+logger = logging.getLogger(__name__)
 
 from app.routes.auth import router as auth_router
 from app.routes.documents import router as document_router
@@ -18,6 +21,14 @@ async def lifespan(app: FastAPI):
     await init_db()
     # Phase 4: Pre-warm Cross-Encoder reranker asynchronously
     init_reranker()
+    # Phase 8 (Audit Finding F-04): Verify single-worker constraint with in-memory rate limiting
+    if settings.SERVER_WORKERS > 1 and settings.RATE_LIMIT_STORAGE == "memory" and settings.RATE_LIMIT_ENABLED:
+        logger.warning(
+            "F-04 DEPLOYMENT WARNING: Application configured with %d workers while RATE_LIMIT_STORAGE='memory'. "
+            "In-memory rate limiting is process-isolated and will not synchronize across workers. "
+            "Single-worker operation is recommended, or configure Redis for distributed rate limiting.",
+            settings.SERVER_WORKERS
+        )
     try:
         yield
     finally:
