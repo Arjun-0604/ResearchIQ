@@ -7,7 +7,6 @@ _env_path = Path(__file__).resolve().parent.parent.parent / ".env"
 class Settings(BaseSettings):
     DATA_DIRECTORY: str = "./data"
     DATABASE_URL: str = "sqlite+aiosqlite:///./data/researchiq.db"
-    MONGO_URI: str = "mongodb://localhost:27017"
     DATABASE_NAME: str = "research_agent"
     JWT_SECRET: str = "change_this_secret"
     JWT_ALGORITHM: str = "HS256"
@@ -35,6 +34,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_STORAGE: str = "memory"
     REDIS_URL: Optional[str] = None
+    TRUST_PROXY_HEADERS: bool = False
     RATE_LIMIT_TRUSTED_PROXIES: Union[List[str], str] = "127.0.0.1,::1"
     SERVER_WORKERS: int = 1
 

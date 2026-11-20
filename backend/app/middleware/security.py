@@ -92,9 +92,10 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
 
         # Identify client with trusted proxy spoofing protection (F-04)
         direct_ip = request.client.host if request.client else "unknown"
+        trust_proxy = getattr(settings, "TRUST_PROXY_HEADERS", False)
         trusted_proxies = getattr(settings, "trusted_proxies_list", ["127.0.0.1", "::1"])
 
-        if direct_ip in trusted_proxies:
+        if trust_proxy or direct_ip in trusted_proxies:
             forwarded = request.headers.get("x-forwarded-for")
             real_ip = request.headers.get("x-real-ip")
             if forwarded:

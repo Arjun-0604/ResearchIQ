@@ -8,18 +8,21 @@ services:
     environment:
       - DATA_DIRECTORY=/app/data
       - DATABASE_URL=sqlite+aiosqlite:////app/data/researchiq.db
-      - JWT_SECRET=${JWT_SECRET:?Error: JWT_SECRET environment variable is required}
-      - LLM_API_KEY=${LLM_API_KEY:?Error: LLM_API_KEY environment variable is required}
+      - "JWT_SECRET=${JWT_SECRET:?Error: JWT_SECRET environment variable is required}"
+      - "LLM_API_KEY=${LLM_API_KEY:?Error: LLM_API_KEY environment variable is required}"
       - LLM_MODEL=${LLM_MODEL:-meta-llama/llama-3.3-70b-instruct:free}
       - LLM_BASE_URL=${LLM_BASE_URL:-https://openrouter.ai/api/v1}
       - CHROMA_PERSIST_DIRECTORY=/app/chroma_db
       - UPLOAD_DIRECTORY=/app/uploads
       - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-true}
+      - TRUST_PROXY_HEADERS=${TRUST_PROXY_HEADERS:-true}
       - NLI_ENABLED=${NLI_ENABLED:-true}
+      - HF_HOME=/home/appuser/.cache/huggingface
     volumes:
       - backend_data:/app/data
       - backend_chroma:/app/chroma_db
       - backend_uploads:/app/uploads
+      - "${USERPROFILE}/.cache/huggingface:/home/appuser/.cache/huggingface:ro"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 15s
@@ -38,7 +41,7 @@ services:
       backend:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost/"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
       interval: 30s
       timeout: 3s
       retries: 3

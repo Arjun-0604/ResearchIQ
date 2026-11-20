@@ -90,6 +90,35 @@ class TestRateLimiterAndSecurityHeaders(unittest.TestCase):
             )
             self.assertEqual(resp_b.status_code, 200)
 
+    def test_trust_proxy_headers_separates_buckets_for_different_ips(self):
+        """
+        Validates that when TRUST_PROXY_HEADERS is true, incoming requests
+        with distinct X-Forwarded-For IPs are allocated separate rate-limit buckets.
+        """
+        with patch.object(settings, "TRUST_PROXY_HEADERS", True):
+            # Exhaust rate limit for IP A (5 requests allowed)
+            for _ in range(5):
+                resp = self.client.post(
+                    "/api/auth/login",
+                    headers={"X-Forwarded-For": "198.51.100.10, 10.0.0.1"},
+                )
+                self.assertEqual(resp.status_code, 200)
+
+            # 6th request from IP A must be rate-limited (HTTP 429)
+            resp_a = self.client.post(
+                "/api/auth/login",
+                headers={"X-Forwarded-For": "198.51.100.10, 10.0.0.1"},
+            )
+            self.assertEqual(resp_a.status_code, 429)
+            self.assertIn("Rate limit exceeded", resp_a.json()["detail"])
+
+            # Distinct IP B should still be allowed in its own bucket
+            resp_b = self.client.post(
+                "/api/auth/login",
+                headers={"X-Forwarded-For": "198.51.100.20, 10.0.0.1"},
+            )
+            self.assertEqual(resp_b.status_code, 200)
+
     def test_content_security_policy_header_enforcement(self):
         """
         Audit Finding F-06:
