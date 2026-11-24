@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     RERANKER_CANDIDATE_MULTIPLIER: int = 3
     RERANKER_MIN_CANDIDATES: int = 20
     RERANKER_MAX_CANDIDATES: int = 50
+    RETRIEVAL_MIN_SCORE: float = 0.35
     NLI_ENABLED: bool = True
     NLI_MODEL: str = "cross-encoder/nli-deberta-v3-small"
     # Security: Rate Limiting & Proxy Configuration (Audit Finding F-04)

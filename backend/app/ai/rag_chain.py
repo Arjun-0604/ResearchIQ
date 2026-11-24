@@ -41,6 +41,33 @@ async def ask_question(
     llm = get_llm(temperature=0.2)
     chunks = await async_search(user_id, question, k=5, document_ids=document_ids)
 
+    # Phase 3: Relevance gate - refuse unanswerable / low-relevance queries
+    top_score = max((float(c.metadata.get("relevance_score", c.metadata.get("hybrid_score", 0.0))) for c in chunks), default=0.0)
+    min_score = getattr(settings, "RETRIEVAL_MIN_SCORE", 0.35)
+    if not chunks or top_score < min_score:
+        logger.info(f"Relevance gate triggered (top_score={top_score:.4f} < min_score={min_score:.4f}). Refusing query.")
+        return {
+            "answer": "I couldn't find this in your documents.",
+            "sources": [],
+            "verification": {
+                "verified": True,
+                "verification_score": 1.0,
+                "total_claims": 0,
+                "supported_claims": 0,
+                "partially_supported_claims": 0,
+                "unsupported_claims": 0,
+                "refusal": True,
+                "claims": []
+            },
+            "telemetry": {
+                "total_tokens": 0,
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "relevance_gate_refusal": True,
+                "top_retrieval_score": round(top_score, 4)
+            }
+        }
+
     context_parts = []
     sources = []
     unique_sources = set()

@@ -180,6 +180,35 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
 
     # Retrieve chunks
     chunks = await async_search(user_id, request.message, k=5, document_ids=valid_document_ids)
+
+    # Phase 3: Relevance gate - refuse unanswerable / low-relevance queries in stream
+    top_score = max((float(c.metadata.get("relevance_score", c.metadata.get("hybrid_score", 0.0))) for c in chunks), default=0.0)
+    min_score = getattr(settings, "RETRIEVAL_MIN_SCORE", 0.35)
+    if not chunks or top_score < min_score:
+        refusal_text = "I couldn't find this in your documents."
+        async def refusal_event_generator():
+            yield f"data: {json.dumps({'event': 'token', 'token': refusal_text})}\n\n"
+            yield f"data: {json.dumps({'event': 'done', 'sources': [], 'verification': {'verified': True, 'refusal': True}})}\n\n"
+
+        async with session_scope() as session:
+            user_msg = Message(
+                conversation_id=conv_id_str,
+                role="user",
+                content=request.message,
+                created_at=datetime.now(timezone.utc)
+            )
+            session.add(user_msg)
+            assistant_msg = Message(
+                conversation_id=conv_id_str,
+                role="assistant",
+                content=refusal_text,
+                sources=[],
+                verification={"verified": True, "refusal": True},
+                telemetry={"relevance_gate_refusal": True, "top_retrieval_score": round(top_score, 4)},
+                created_at=datetime.now(timezone.utc)
+            )
+            session.add(assistant_msg)
+        return StreamingResponse(refusal_event_generator(), media_type="text/event-stream")
     context_parts = []
     sources = []
     unique_sources = set()
