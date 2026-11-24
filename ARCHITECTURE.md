@@ -18,18 +18,19 @@ The **Enterprise AI Document Research Assistant** is a production-grade intellig
 +-----------------------------------------------------------------------------------------+
 |                                    FastAPI Backend                                      |
 |   - Middleware: Configurable CORS, Async Lifespan Lifecycle Manager                     |
-|   - Security: JWT (HS256), Bcrypt (72-byte Safe Hashing), BSON ObjectId Sanitization   |
+|   - Security: JWT (HS256), Bcrypt (72-byte Safe Hashing), Unified ID Validation         |
 |   - SSE Streaming Engine: Server-Sent Events with Client Disconnect & Timeout Guards    |
 |   - OCR Fallback Engine: Graceful Scanned PDF Detection & Extraction                    |
 +--------------------+-----------------------------------------------+--------------------+
                      |                                               |
                      v                                               v
 +--------------------+-------------------+   +-----------------------+--------------------+
-|             MongoDB Atlas              |   |                ChromaDB Vector Store       |
-|  - Users, Document Metadata,           |   |  - Local Persistent Storage (./chroma_db)   |
-|    Conversation Sessions, Messages,    |   |  - Per-User Isolated Collections           |
-|    Autonomous Research Tasks           |   |  - Embeddings: all-MiniLM-L6-v2 (Local HF) |
-|  - Auto-Indexing on Startup            |   |  - Hybrid Re-Ranking (Dense + Lexical)     |
+|        SQLite (Write-Ahead Log)        |   |                ChromaDB Vector Store       |
+|  - Async SQLAlchemy + aiosqlite        |   |  - Local Persistent Storage (./chroma_db)   |
+|  - Users, Document Metadata,           |   |  - Per-User Isolated Collections           |
+|    Conversation Sessions, Messages,    |   |  - Embeddings: all-MiniLM-L6-v2 (Local HF) |
+|    Research Tasks, UsageTelemetry      |   |  - Hybrid Re-Ranking (Dense + Lexical)     |
+|  - PRAGMA journal_mode=WAL;            |   |  - Cross-Encoder Re-Ranking                |
 +----------------------------------------+   +--------------------------------------------+
                      |                                               |
                      +-----------------------+-----------------------+

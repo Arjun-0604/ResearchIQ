@@ -8,10 +8,10 @@ This guide covers running the **Enterprise AI Document Research Assistant** loca
 
 - **Python**: Version `3.11` or `3.12` installed.
 - **Node.js**: Version `18.0` or higher (`20+` recommended) & `npm`.
-- **MongoDB**: A free cloud cluster on [MongoDB Atlas](https://www.mongodb.com/atlas) or local MongoDB Community edition running on port `27017`.
+- **SQLite**: Built into Python 3 (runs in Write-Ahead Logging / WAL mode; no external database server installation required).
 - **OpenRouter API Key**: A valid key from [openrouter.ai/keys](https://openrouter.ai/keys).
 - *(Optional)* **Tavily API Key**: From [tavily.com](https://tavily.com) for external web search.
-- *(Optional)* **Tesseract OCR**: If you need OCR extraction on image-only scanned PDFs.
+- *(Optional)* **Tesseract OCR**: Pre-installed in the Docker image; optional on bare-metal host (requires Tesseract + Poppler installed on your system if extracting text from scanned bitmap PDFs).
 
 ---
 
@@ -21,9 +21,8 @@ This guide covers running the **Enterprise AI Document Research Assistant** loca
 Copy `backend/.env.example` to `backend/.env` and update the values:
 
 ```env
-# MongoDB Connection String (Atlas or Local)
-MONGO_URI=mongodb+srv://<username>:<password>@cluster0.mongodb.net/research_agent?retryWrites=true&w=majority
-DATABASE_NAME=research_agent
+# Database Configuration (SQLite with WAL mode)
+DATABASE_URL=sqlite+aiosqlite:///./data/app.db
 
 # JWT Secret (generate a strong key with: python -c "import secrets; print(secrets.token_hex(32))")
 JWT_SECRET=your_64_character_hex_secret_key_here
@@ -111,9 +110,9 @@ From the `backend` folder:
 
 ## 5. Troubleshooting Common Issues
 
-### MongoDB Atlas IP Allowlist (SSL / Connection Timeout)
-- **Symptom**: `ServerSelectionTimeoutError` or SSL handshake timeout on `/health`.
-- **Fix**: Log in to MongoDB Atlas -> **Network Access** -> **Add IP Address** -> Add your current public IP (or `0.0.0.0/0` temporarily).
+### Database File Permissions (SQLite / data directory)
+- **Symptom**: `OperationalError: unable to open database file` on backend startup.
+- **Fix**: Ensure the `backend/data/` directory exists and has write permissions. On bare-metal, the application automatically creates `./data/app.db` if the folder exists. In Docker, this path is backed by the named volume `sqlite_data`.
 
 ### OpenRouter 401 "User not found"
 - **Symptom**: Summarize or Chat returns `502: OpenRouter authentication failed: Invalid or missing API key`.
