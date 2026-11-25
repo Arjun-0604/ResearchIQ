@@ -24,7 +24,7 @@ def validate_id(
 ) -> str | Any:
     """
     Unified identifier validator supporting:
-    - 24-character hexadecimal MongoDB ObjectIds
+    - 24-character hexadecimal IDs (legacy or BSON-compatible format)
     - 32-character hexadecimal UUIDs (uuid4().hex)
     - 36-character standard UUID strings
     - Existing test/mock identifiers (e.g. doc_test_123, test_user_...)

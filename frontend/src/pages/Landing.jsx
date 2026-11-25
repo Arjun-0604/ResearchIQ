@@ -245,7 +245,7 @@ export const Landing = () => {
 
       {/* Footer */}
       <footer className="border-t border-slate-800/80 py-8 px-6 text-center text-xs text-slate-500">
-        <p>© {new Date().getFullYear()} ResearchIQ — AI-Powered Research Document Assistant. Powered by FastAPI, MongoDB, LangChain & LangGraph.</p>
+        <p>© {new Date().getFullYear()} ResearchIQ — AI-Powered Research Document Assistant. Powered by FastAPI, SQLite (WAL), ChromaDB, LangChain & LangGraph.</p>
       </footer>
     </div>
   )

@@ -90,6 +90,10 @@ test.describe('ResearchIQ — Complete End-to-End User Journeys', () => {
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mockDocs) })
     })
 
+    await page.route('**/api/documents/?*', async (route) => {
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mockDocs) })
+    })
+
     await page.route('**/api/research/', async (route) => {
       if (route.request().method() === 'GET') {
         route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mockResearchTasks) })

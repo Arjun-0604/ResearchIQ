@@ -450,6 +450,115 @@ def get_golden_qa_dataset() -> List[Dict[str, Any]]:
     ]
 
 
+def get_held_out_qa_dataset() -> List[Dict[str, Any]]:
+    """
+    10 New Held-out Test Cases NOT used for threshold tuning or development.
+    Evaluates out-of-sample generalization of retrieval and relevance refusal.
+    """
+    return [
+        {
+            "id": "H01",
+            "type": "Direct Fact",
+            "question": "What is the memory cost requirement specified for Argon2id hashing in Beta System?",
+            "expected_doc": "doc_beta_architecture.pdf",
+            "expected_page": 1,
+            "expected_answer": "64MB memory cost",
+            "key_phrases": ["Argon2id", "64MB"],
+            "unanswerable": False
+        },
+        {
+            "id": "H02",
+            "type": "Direct Fact",
+            "question": "Which compliance framework covers security audit controls in Doc Alpha on page 3?",
+            "expected_doc": "doc_alpha_financial.pdf",
+            "expected_page": 3,
+            "expected_answer": "SOC2 Type II",
+            "key_phrases": ["SOC2 Type II", "audit controls"],
+            "unanswerable": False
+        },
+        {
+            "id": "H03",
+            "type": "Numeric Fact",
+            "question": "How many server nodes are planned for platform capacity scaling in Beta Spec?",
+            "expected_doc": "doc_beta_architecture.pdf",
+            "expected_page": 2,
+            "expected_answer": "20-node server cluster",
+            "key_phrases": ["20-node", "server cluster"],
+            "unanswerable": False
+        },
+        {
+            "id": "H04",
+            "type": "Paraphrased Fact",
+            "question": "Who is the principal architect named as directing core platform infrastructure?",
+            "expected_doc": "doc_beta_architecture.pdf",
+            "expected_page": 2,
+            "expected_answer": "Dr. Elena Rostova",
+            "key_phrases": ["Elena Rostova", "Lead Systems Architect"],
+            "unanswerable": False
+        },
+        {
+            "id": "H05",
+            "type": "Multi-hop / Cross-Doc",
+            "question": "What is the total expenditure when combining Alpha's software licensing budget and Beta's hardware infrastructure cost?",
+            "expected_doc": "doc_alpha_financial.pdf",
+            "expected_page": 3,
+            "expected_answer": "$33.7 million ($14.2M licensing + $19.5M hardware)",
+            "key_phrases": ["14.2 million", "19.5 million"],
+            "unanswerable": False
+        },
+        {
+            "id": "H06",
+            "type": "Contradiction Fact",
+            "question": "Contrast the data retention time limit mandated for GDPR compliance with the audit retention period in Alpha.",
+            "expected_doc": "doc_beta_architecture.pdf",
+            "expected_page": 3,
+            "expected_answer": "Beta mandates 3 years for GDPR, while Alpha sets 7 years for corporate audit.",
+            "key_phrases": ["3 years", "7 years"],
+            "unanswerable": False
+        },
+        {
+            "id": "H07",
+            "type": "Unanswerable (Out-of-Domain)",
+            "question": "What is the carrier frequency used for deep space telemetry uplinks?",
+            "expected_doc": None,
+            "expected_page": None,
+            "expected_answer": "NOT_FOUND",
+            "key_phrases": [],
+            "unanswerable": True
+        },
+        {
+            "id": "H08",
+            "type": "Unanswerable (Out-of-Domain)",
+            "question": "What chemical compound is used to catalyze polymer synthesis in the laboratory?",
+            "expected_doc": None,
+            "expected_page": None,
+            "expected_answer": "NOT_FOUND",
+            "key_phrases": [],
+            "unanswerable": True
+        },
+        {
+            "id": "H09",
+            "type": "Near-Miss Unanswerable",
+            "question": "What is the performance bonus percentage for VP roles at Alpha Corp?",
+            "expected_doc": None,
+            "expected_page": None,
+            "expected_answer": "NOT_FOUND",
+            "key_phrases": [],
+            "unanswerable": True
+        },
+        {
+            "id": "H10",
+            "type": "Near-Miss Unanswerable",
+            "question": "What solid-state drive vendor supplies the Beta 20-node server cluster?",
+            "expected_doc": None,
+            "expected_page": None,
+            "expected_answer": "NOT_FOUND",
+            "key_phrases": [],
+            "unanswerable": True
+        }
+    ]
+
+
 def run_evaluation():
     print("=== ResearchIQ AI/RAG Golden Evaluation Suite (32 QA Pairs) ===", flush=True)
     import shutil
@@ -509,147 +618,184 @@ def run_evaluation():
         if lc_docs:
             retriever.add_documents(eval_user_id, lc_docs, "golden_eval_batch")
 
-        qa_samples = get_golden_qa_dataset()
-        results = []
+        from app.ai import retriever
+        def _evaluate_group(samples, group_name):
+            results = []
+            hit_k3_count = 0
+            hit_k5_count = 0
+            citation_accurate_count = 0
+            grounded_count = 0
+            correct_not_found_count = 0
+            skipped_count = 0
 
-        hit_k3_count = 0
-        hit_k5_count = 0
-        citation_accurate_count = 0
-        grounded_count = 0
-        correct_not_found_count = 0
-        skipped_count = 0
+            min_threshold = getattr(settings, "RETRIEVAL_MIN_SCORE", 0.35)
 
-        for item in qa_samples:
-            q_id = item["id"]
-            q_text = item["question"]
-            q_type = item["type"]
-            is_unanswerable = item["unanswerable"]
+            for item in samples:
+                q_id = item["id"]
+                q_text = item["question"]
+                q_type = item["type"]
+                is_unanswerable = item["unanswerable"]
 
-            # Q20 OCR Handling: If tesseract is missing on host, report SKIPPED instead of passing
-            if q_id == "Q20" and not tesseract_available:
-                skipped_count += 1
+                if q_id == "Q20" and not tesseract_available:
+                    skipped_count += 1
+                    results.append({
+                        "id": q_id,
+                        "type": q_type,
+                        "question": q_text,
+                        "score": 0.0,
+                        "hit_k3": "SKIPPED",
+                        "hit_k5": "SKIPPED",
+                        "citation_accurate": "SKIPPED",
+                        "grounded": "SKIPPED",
+                        "retrieved_doc": "N/A (Tesseract missing on host)",
+                        "retrieved_page": "N/A",
+                        "status": "SKIPPED"
+                    })
+                    continue
+
+                top_chunks = retriever.search(eval_user_id, q_text, k=5)
+                top_k3 = top_chunks[:3]
+                top_k5 = top_chunks[:5]
+
+                top_score = max((float(c.metadata.get("relevance_score", c.metadata.get("hybrid_score", 0.0))) for c in top_chunks), default=0.0)
+
+                if is_unanswerable:
+                    is_refused = (top_score < min_threshold)
+                    if is_refused:
+                        correct_not_found_count += 1
+                    hit_k3 = "n/a"
+                    hit_k5 = "n/a"
+                    cit_acc = "n/a"
+                    grounded = "n/a"
+                    retrieved_doc = "Refused (Relevance Gate)" if is_refused else (top_chunks[0].metadata.get("document_id", "Distractor") if top_chunks else "None")
+                    retrieved_page = "n/a"
+                    status = "REFUSED (PASS)" if is_refused else "MISSED (FAIL)"
+                else:
+                    exp_doc = item["expected_doc"]
+                    exp_page = item["expected_page"]
+
+                    if top_score < min_threshold:
+                        hit_k3 = False
+                        hit_k5 = False
+                        cit_acc = False
+                        grounded = False
+                        retrieved_doc = "Prematurely Refused"
+                        retrieved_page = "n/a"
+                        status = "FALSE_REFUSAL (FAIL)"
+                    else:
+                        hit_k3 = any(c.metadata.get("document_id") == exp_doc and (c.metadata.get("page") == exp_page or q_type in ["Multi-page Fact", "Cross-Document", "Contradiction", "Cross-Document Synthesis", "Multi-hop Fact", "Multi-hop / Cross-Doc", "Paraphrased Fact"]) for c in top_k3)
+                        if hit_k3:
+                            hit_k3_count += 1
+
+                        hit_k5 = any(c.metadata.get("document_id") == exp_doc and (c.metadata.get("page") == exp_page or q_type in ["Multi-page Fact", "Cross-Document", "Contradiction", "Cross-Document Synthesis", "Multi-hop Fact", "Multi-hop / Cross-Doc", "Paraphrased Fact"]) for c in top_k5)
+                        if hit_k5:
+                            hit_k5_count += 1
+
+                        top_doc = top_k3[0] if top_k3 else None
+                        retrieved_doc = top_doc.metadata.get("document_id", "None") if top_doc else "None"
+                        retrieved_page = str(top_doc.metadata.get("page", "N/A")) if top_doc else "N/A"
+
+                        cit_acc = (retrieved_doc == exp_doc)
+                        if cit_acc:
+                            citation_accurate_count += 1
+
+                        grounded = any(kp.lower() in (top_doc.page_content.lower() if top_doc else "") for kp in item["key_phrases"]) if item["key_phrases"] else True
+                        if grounded:
+                            grounded_count += 1
+
+                        status = "PASS" if (hit_k3 and cit_acc and grounded) else "PARTIAL"
+
                 results.append({
                     "id": q_id,
                     "type": q_type,
                     "question": q_text,
-                    "score": 0.0,
-                    "hit_k3": "SKIPPED",
-                    "hit_k5": "SKIPPED",
-                    "citation_accurate": "SKIPPED",
-                    "grounded": "SKIPPED",
-                    "retrieved_doc": "N/A (Tesseract missing on host)",
-                    "retrieved_page": "N/A",
-                    "status": "SKIPPED"
+                    "score": round(top_score, 4),
+                    "hit_k3": hit_k3,
+                    "hit_k5": hit_k5,
+                    "citation_accurate": cit_acc,
+                    "grounded": grounded,
+                    "retrieved_doc": retrieved_doc,
+                    "retrieved_page": retrieved_page,
+                    "status": status
                 })
-                continue
 
-            # Production scoring path: retrieve candidates via retriever.search
-            top_chunks = retriever.search(eval_user_id, q_text, k=5)
-            top_k3 = top_chunks[:3]
-            top_k5 = top_chunks[:5]
+            total_answerable = len([q for q in samples if not q["unanswerable"]])
+            evaluable_answerable = total_answerable - skipped_count
+            unanswerable_total = len([q for q in samples if q["unanswerable"]])
 
-            top_score = max((float(c.metadata.get("relevance_score", c.metadata.get("hybrid_score", 0.0))) for c in top_chunks), default=0.0)
-            min_threshold = getattr(settings, "RETRIEVAL_MIN_SCORE", 0.35)
+            pct_hit_k3 = round((hit_k3_count / evaluable_answerable) * 100, 1) if evaluable_answerable else 0.0
+            pct_hit_k5 = round((hit_k5_count / evaluable_answerable) * 100, 1) if evaluable_answerable else 0.0
+            pct_citation = round((citation_accurate_count / evaluable_answerable) * 100, 1) if evaluable_answerable else 0.0
+            pct_grounded = round((grounded_count / evaluable_answerable) * 100, 1) if evaluable_answerable else 0.0
+            pct_not_found = round((correct_not_found_count / unanswerable_total) * 100, 1) if unanswerable_total else 0.0
 
-            if is_unanswerable:
-                is_refused = (top_score < min_threshold)
-                if is_refused:
-                    correct_not_found_count += 1
-                hit_k3 = "n/a"
-                hit_k5 = "n/a"
-                cit_acc = "n/a"
-                grounded = "n/a"
-                retrieved_doc = "Refused (Relevance Gate)" if is_refused else (top_chunks[0].metadata.get("document_id", "Distractor") if top_chunks else "None")
-                retrieved_page = "n/a"
-                status = "REFUSED (PASS)" if is_refused else "MISSED (FAIL)"
-            else:
-                exp_doc = item["expected_doc"]
-                exp_page = item["expected_page"]
+            print("\n" + "="*95, flush=True)
+            print(f"RESULTS TABLE FOR {group_name.upper()}:", flush=True)
+            print("="*95, flush=True)
+            print(f"{'ID':<5} | {'Query Type':<26} | {'Score':<6} | {'Hit@3':<6} | {'Hit@5':<6} | {'Cit Acc':<8} | {'Grounded':<9} | {'Status'}", flush=True)
+            print("-" * 95, flush=True)
+            for r in results:
+                print(f"{r['id']:<5} | {r['type']:<26} | {r['score']:<6.4f} | {str(r['hit_k3']):<6} | {str(r['hit_k5']):<6} | {str(r['citation_accurate']):<8} | {str(r['grounded']):<9} | {r['status']}", flush=True)
 
-                if top_score < min_threshold:
-                    hit_k3 = False
-                    hit_k5 = False
-                    cit_acc = False
-                    grounded = False
-                    retrieved_doc = "Prematurely Refused"
-                    retrieved_page = "n/a"
-                    status = "FALSE_REFUSAL (FAIL)"
-                else:
-                    hit_k3 = any(c.metadata.get("document_id") == exp_doc and (c.metadata.get("page") == exp_page or q_type in ["Multi-page Fact", "Cross-Document", "Contradiction", "Cross-Document Synthesis", "Multi-hop Fact"]) for c in top_k3)
-                    if hit_k3:
-                        hit_k3_count += 1
+            print("="*95, flush=True)
+            print(f"{group_name} Answerable Queries ({total_answerable} total, {evaluable_answerable} evaluable, {skipped_count} skipped):", flush=True)
+            print(f"  Retrieval Hit Rate @ k=3    : {pct_hit_k3}% ({hit_k3_count}/{evaluable_answerable})", flush=True)
+            print(f"  Retrieval Hit Rate @ k=5    : {pct_hit_k5}% ({hit_k5_count}/{evaluable_answerable})", flush=True)
+            print(f"  Citation Accuracy (Doc/Page): {pct_citation}% ({citation_accurate_count}/{evaluable_answerable})", flush=True)
+            print(f"  Fact Groundedness           : {pct_grounded}% ({grounded_count}/{evaluable_answerable})", flush=True)
+            print(f"{group_name} Unanswerable / Near-Miss Queries ({unanswerable_total} total):", flush=True)
+            print(f"  Correct Refusal Rate        : {pct_not_found}% ({correct_not_found_count}/{unanswerable_total})", flush=True)
+            print("="*95, flush=True)
 
-                    hit_k5 = any(c.metadata.get("document_id") == exp_doc and (c.metadata.get("page") == exp_page or q_type in ["Multi-page Fact", "Cross-Document", "Contradiction", "Cross-Document Synthesis", "Multi-hop Fact"]) for c in top_k5)
-                    if hit_k5:
-                        hit_k5_count += 1
+            return {
+                "group_name": group_name,
+                "hit_k3": pct_hit_k3,
+                "hit_k5": pct_hit_k5,
+                "citation_accuracy": pct_citation,
+                "groundedness": pct_grounded,
+                "not_found_accuracy": pct_not_found,
+                "skipped_count": skipped_count,
+                "rows": results
+            }
 
-                    top_doc = top_k3[0] if top_k3 else None
-                    retrieved_doc = top_doc.metadata.get("document_id", "None") if top_doc else "None"
-                    retrieved_page = str(top_doc.metadata.get("page", "N/A")) if top_doc else "N/A"
+        golden_samples = get_golden_qa_dataset()
+        held_out_samples = get_held_out_qa_dataset()
 
-                    cit_acc = (retrieved_doc == exp_doc)
-                    if cit_acc:
-                        citation_accurate_count += 1
+        print(f"\nEvaluating Golden Tuning Set ({len(golden_samples)} cases)...", flush=True)
+        golden_results = _evaluate_group(golden_samples, "Golden Tuning Set (32 Cases)")
 
-                    grounded = any(kp.lower() in (top_doc.page_content.lower() if top_doc else "") for kp in item["key_phrases"]) if item["key_phrases"] else True
-                    if grounded:
-                        grounded_count += 1
-
-                    status = "PASS" if (hit_k3 and cit_acc and grounded) else "PARTIAL"
-
-            results.append({
-                "id": q_id,
-                "type": q_type,
-                "question": q_text,
-                "score": round(top_score, 4),
-                "hit_k3": hit_k3,
-                "hit_k5": hit_k5,
-                "citation_accurate": cit_acc,
-                "grounded": grounded,
-                "retrieved_doc": retrieved_doc,
-                "retrieved_page": retrieved_page,
-                "status": status
-            })
-
-        # Summary calculations
-        total_answerable = len([q for q in qa_samples if not q["unanswerable"]])
-        evaluable_answerable = total_answerable - skipped_count
-        unanswerable_total = len([q for q in qa_samples if q["unanswerable"]])
-
-        pct_hit_k3 = round((hit_k3_count / evaluable_answerable) * 100, 1) if evaluable_answerable else 0.0
-        pct_hit_k5 = round((hit_k5_count / evaluable_answerable) * 100, 1) if evaluable_answerable else 0.0
-        pct_citation = round((citation_accurate_count / evaluable_answerable) * 100, 1) if evaluable_answerable else 0.0
-        pct_grounded = round((grounded_count / evaluable_answerable) * 100, 1) if evaluable_answerable else 0.0
-        pct_not_found = round((correct_not_found_count / unanswerable_total) * 100, 1) if unanswerable_total else 0.0
+        print(f"\nEvaluating Held-Out Test Set ({len(held_out_samples)} cases)...", flush=True)
+        held_out_results = _evaluate_group(held_out_samples, "Held-Out Test Set (10 Cases)")
 
         print("\n" + "="*95, flush=True)
-        print("EVALUATION RESULTS TABLE (PRODUCTION RETRIEVER SCORING):", flush=True)
+        print("TUNING SET VS. HELD-OUT GENERALIZATION SET COMPARISON:", flush=True)
         print("="*95, flush=True)
-        print(f"{'ID':<5} | {'Query Type':<24} | {'Score':<6} | {'Hit@3':<6} | {'Hit@5':<6} | {'Cit Acc':<8} | {'Grounded':<9} | {'Status'}", flush=True)
+        print(f"{'Metric':<32} | {'Tuning Set (32)':<18} | {'Held-Out Set (10)':<18} | {'Difference'}", flush=True)
         print("-" * 95, flush=True)
-        for r in results:
-            print(f"{r['id']:<5} | {r['type']:<24} | {r['score']:<6.4f} | {str(r['hit_k3']):<6} | {str(r['hit_k5']):<6} | {str(r['citation_accurate']):<8} | {str(r['grounded']):<9} | {r['status']}", flush=True)
-
-        print("="*95, flush=True)
-        print(f"Answerable Queries ({total_answerable} total, {evaluable_answerable} evaluable, {skipped_count} skipped):", flush=True)
-        print(f"  Retrieval Hit Rate @ k=3    : {pct_hit_k3}% ({hit_k3_count}/{evaluable_answerable})", flush=True)
-        print(f"  Retrieval Hit Rate @ k=5    : {pct_hit_k5}% ({hit_k5_count}/{evaluable_answerable})", flush=True)
-        print(f"  Citation Accuracy (Doc/Page): {pct_citation}% ({citation_accurate_count}/{evaluable_answerable})", flush=True)
-        print(f"  Fact Groundedness           : {pct_grounded}% ({grounded_count}/{evaluable_answerable})", flush=True)
-        print(f"Unanswerable / Near-Miss Queries ({unanswerable_total} total):", flush=True)
-        print(f"  Correct Refusal Rate        : {pct_not_found}% ({correct_not_found_count}/{unanswerable_total})", flush=True)
-        print(f"  Relevance Gate Threshold    : {min_threshold}", flush=True)
+        print(f"{'Retrieval Hit Rate @ k=3':<32} | {golden_results['hit_k3']}%{' '*12} | {held_out_results['hit_k3']}%{' '*12} | {held_out_results['hit_k3'] - golden_results['hit_k3']:+.1f}%", flush=True)
+        print(f"{'Retrieval Hit Rate @ k=5':<32} | {golden_results['hit_k5']}%{' '*12} | {held_out_results['hit_k5']}%{' '*12} | {held_out_results['hit_k5'] - golden_results['hit_k5']:+.1f}%", flush=True)
+        print(f"{'Citation Accuracy (Doc/Page)':<32} | {golden_results['citation_accuracy']}%{' '*12} | {held_out_results['citation_accuracy']}%{' '*12} | {held_out_results['citation_accuracy'] - golden_results['citation_accuracy']:+.1f}%", flush=True)
+        print(f"{'Fact Groundedness':<32} | {golden_results['groundedness']}%{' '*12} | {held_out_results['groundedness']}%{' '*12} | {held_out_results['groundedness'] - golden_results['groundedness']:+.1f}%", flush=True)
+        print(f"{'Correct Not-Found Refusal Rate':<32} | {golden_results['not_found_accuracy']}%{' '*12} | {held_out_results['not_found_accuracy']}%{' '*12} | {held_out_results['not_found_accuracy'] - golden_results['not_found_accuracy']:+.1f}%", flush=True)
         print("="*95, flush=True)
 
-        return {
-            "hit_k3": pct_hit_k3,
-            "hit_k5": pct_hit_k5,
-            "citation_accuracy": pct_citation,
-            "groundedness": pct_grounded,
-            "not_found_accuracy": pct_not_found,
-            "skipped_count": skipped_count,
-            "rows": results
+        full_output = {
+            "tuning_set_32": golden_results,
+            "held_out_set_10": held_out_results,
+            "comparison": {
+                "hit_k3": {"tuning": golden_results["hit_k3"], "held_out": held_out_results["hit_k3"]},
+                "hit_k5": {"tuning": golden_results["hit_k5"], "held_out": held_out_results["hit_k5"]},
+                "citation_accuracy": {"tuning": golden_results["citation_accuracy"], "held_out": held_out_results["citation_accuracy"]},
+                "groundedness": {"tuning": golden_results["groundedness"], "held_out": held_out_results["groundedness"]},
+                "not_found_accuracy": {"tuning": golden_results["not_found_accuracy"], "held_out": held_out_results["not_found_accuracy"]}
+            }
         }
+
+        out_json = backend_dir.parent / "docs" / "rag_eval_results.json"
+        out_json.write_text(json.dumps(full_output, indent=2), encoding="utf-8")
+        print(f"\nSaved RAG evaluation outputs to {out_json}", flush=True)
+
+        return full_output
     finally:
         settings.CHROMA_PERSIST_DIRECTORY = orig_chroma
         shutil.rmtree(chroma_tmp, ignore_errors=True)

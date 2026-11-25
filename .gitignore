@@ -41,6 +41,8 @@ venv/
 # SQLite database (Phase 4.2 — never commit the database file)
 backend/data/
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
 
