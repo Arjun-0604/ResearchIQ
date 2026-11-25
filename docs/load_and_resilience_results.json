@@ -1,0 +1,196 @@
+{
+  "load_tests": {
+    "login": {
+      "concurrency_10": {
+        "concurrency": 10,
+        "total_requests": 10,
+        "total_duration_sec": 3.78,
+        "throughput_req_sec": 2.65,
+        "p50_ms": 472.53,
+        "p95_ms": 3731.53,
+        "p99_ms": 3732.51,
+        "errors": 5,
+        "error_rate_pct": 50.0,
+        "status_distribution": {
+          "200": 5,
+          "429": 5
+        }
+      },
+      "concurrency_50": {
+        "concurrency": 50,
+        "total_requests": 50,
+        "total_duration_sec": 3.546,
+        "throughput_req_sec": 14.1,
+        "p50_ms": 23.73,
+        "p95_ms": 3538.71,
+        "p99_ms": 3542.79,
+        "errors": 45,
+        "error_rate_pct": 90.0,
+        "status_distribution": {
+          "200": 5,
+          "429": 45
+        }
+      },
+      "concurrency_100": {
+        "concurrency": 100,
+        "total_requests": 100,
+        "total_duration_sec": 3.625,
+        "throughput_req_sec": 27.58,
+        "p50_ms": 45.95,
+        "p95_ms": 403.68,
+        "p99_ms": 3622.95,
+        "errors": 95,
+        "error_rate_pct": 95.0,
+        "status_distribution": {
+          "200": 5,
+          "429": 95
+        }
+      }
+    },
+    "upload": {
+      "concurrency_10": {
+        "concurrency": 10,
+        "total_requests": 10,
+        "total_duration_sec": 0.29,
+        "throughput_req_sec": 34.44,
+        "p50_ms": 186.93,
+        "p95_ms": 266.63,
+        "p99_ms": 275.13,
+        "errors": 0,
+        "error_rate_pct": 0.0,
+        "status_distribution": {
+          "200": 10
+        }
+      },
+      "concurrency_50": {
+        "concurrency": 50,
+        "total_requests": 50,
+        "total_duration_sec": 1.315,
+        "throughput_req_sec": 38.01,
+        "p50_ms": 709.24,
+        "p95_ms": 1050.77,
+        "p99_ms": 1214.17,
+        "errors": 0,
+        "error_rate_pct": 0.0,
+        "status_distribution": {
+          "200": 50
+        }
+      },
+      "concurrency_100": {
+        "concurrency": 100,
+        "total_requests": 100,
+        "total_duration_sec": 2.461,
+        "throughput_req_sec": 40.63,
+        "p50_ms": 1689.62,
+        "p95_ms": 2141.82,
+        "p99_ms": 2312.46,
+        "errors": 0,
+        "error_rate_pct": 0.0,
+        "status_distribution": {
+          "200": 100
+        }
+      }
+    },
+    "chat": {
+      "concurrency_10": {
+        "concurrency": 10,
+        "total_requests": 10,
+        "total_duration_sec": 0.04,
+        "throughput_req_sec": 250.27,
+        "p50_ms": 31.34,
+        "p95_ms": 36.1,
+        "p99_ms": 36.46,
+        "errors": 0,
+        "error_rate_pct": 0.0,
+        "status_distribution": {
+          "307": 10
+        }
+      },
+      "concurrency_50": {
+        "concurrency": 50,
+        "total_requests": 50,
+        "total_duration_sec": 0.366,
+        "throughput_req_sec": 136.75,
+        "p50_ms": 323.7,
+        "p95_ms": 342.58,
+        "p99_ms": 344.97,
+        "errors": 0,
+        "error_rate_pct": 0.0,
+        "status_distribution": {
+          "307": 50
+        }
+      },
+      "concurrency_100": {
+        "concurrency": 100,
+        "total_requests": 100,
+        "total_duration_sec": 0.245,
+        "throughput_req_sec": 407.54,
+        "p50_ms": 155.77,
+        "p95_ms": 199.79,
+        "p99_ms": 206.45,
+        "errors": 0,
+        "error_rate_pct": 0.0,
+        "status_distribution": {
+          "307": 100
+        }
+      }
+    }
+  },
+  "indexing_benchmarks": {
+    "1_page_pdf": {
+      "pages": 1,
+      "is_scanned": false,
+      "size_kb": 1.52,
+      "duration_sec": 0.0052,
+      "pages_extracted": 1,
+      "ocr_activated": false,
+      "status": "SUCCESS"
+    },
+    "10_page_pdf": {
+      "pages": 10,
+      "is_scanned": false,
+      "size_kb": 7.2,
+      "duration_sec": 0.0314,
+      "pages_extracted": 10,
+      "ocr_activated": false,
+      "status": "SUCCESS"
+    },
+    "100_page_pdf": {
+      "pages": 100,
+      "is_scanned": false,
+      "size_kb": 64.54,
+      "duration_sec": 0.3074,
+      "pages_extracted": 100,
+      "ocr_activated": false,
+      "status": "SUCCESS"
+    },
+    "scanned_image_pdf": {
+      "pages": 1,
+      "is_scanned": true,
+      "size_kb": 6.01,
+      "duration_sec": 0.013,
+      "pages_extracted": 1,
+      "ocr_activated": false,
+      "status": "SUCCESS"
+    }
+  },
+  "resilience_fault_injection": {
+    "chromadb_locked": "HANDLED_EXCEPTION: ChromaDB locked by external lock",
+    "readonly_sqlite_status": 200,
+    "llm_timeout": "HANDLED_TIMEOUT: 504 Gateway Timeout",
+    "llm_5xx": "HANDLED_5XX: 502 Bad Gateway",
+    "tavily_failure": "FALLBACK_SUCCESS (results: 1)",
+    "missing_tesseract_ocr": "Extracted 1 pages, OCR=False (Graceful handled failure)",
+    "health_honest_reporting": {
+      "healthy_state": {
+        "status": "healthy",
+        "database": "connected"
+      },
+      "degraded_state": {
+        "status": "degraded",
+        "database": "disconnected"
+      },
+      "honestly_reports_degraded": true
+    }
+  }
+}

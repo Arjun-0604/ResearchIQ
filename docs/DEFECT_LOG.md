@@ -1,6 +1,6 @@
 # 🐛 ResearchIQ — Official QA Defect Log
 
-**Document Version:** 1.2.0  
+**Document Version:** 1.3.0  
 **Triage Policy:** Every defect must be logged with severity, role, steps to reproduce, status, and verified resolution before closing.
 
 ---
@@ -10,7 +10,7 @@
 | Defect ID | Title | Severity | Role | Status | Steps to Reproduce | Resolution / Fix & Commit |
 |:---:|:---|:---:|:---:|:---:|:---|:---|
 | **DEF-01** | `.gitignore` missing explicit rules for SQLite WAL files (`*.db-wal`, `*.db-shm`) | Low | DevOps Engineer | **RESOLVED** | 1. Inspect `.gitignore`.<br/>2. Observe `*.db` is present, but `*.db-wal` and `*.db-shm` are omitted. | Added `*.db-wal` and `*.db-shm` to `.gitignore`.<br/>*(Commit `3ddef5e`)* |
-| **DEF-02** | Stale MongoDB references in `settings.py`, `validation.py`, and `Landing.jsx` | Medium | QA Lead | **RESOLVED** | 1. Execute `git grep -i "mongo"`.<br/>2. Observe `MONGO_URI` in `settings.py`, ObjectId docstrings in `validation.py`, and footer text in `Landing.jsx`. | Removed obsolete `MONGO_URI` setting, updated docstrings, and removed MongoDB from Landing page footer.<br/>*(Commit `3ddef5e` & `d752d9c`)* |
+| **DEF-02** | Stale MongoDB references in `settings.py`, `validation.py`, and `Landing.jsx` | Medium | QA Lead | **RESOLVED** | 1. Execute `git grep -i "mongo"`.<br/>2. Observe `MONGO_URI` in `settings.py`, ObjectId docstrings in `validation.py`, and footer text in `Landing.jsx`. | Removed obsolete `MONGO_URI` setting, updated docstrings, and removed MongoDB from Landing page footer.<br/>*(Commits `3ddef5e` & `d752d9c`)* |
 | **DEF-03** | Playwright test mock glob fails on query strings (`**/api/documents/` vs `?search=...`) | Medium | Frontend/E2E Engineer | **RESOLVED** | 1. Run Playwright `user_journey.spec.js`.<br/>2. Observe test #6 timing out at delete button because search query fell through mock to live backend and redirected to `/login`. | Added route interception for `**/api/documents/?*` in `user_journey.spec.js`.<br/>*(Commit `3ddef5e`)* |
 | **DEF-04** | NGINX missing `client_max_body_size` directive; truncates uploads > 1MB with HTTP 413 | High | DevOps Engineer | **RESOLVED** | 1. Deploy via Docker Compose.<br/>2. Attempt uploading a 5MB or 15MB PDF via `http://localhost/api/documents/upload`.<br/>3. Observe NGINX returns `413 Request Entity Too Large` before reaching FastAPI. | Added `client_max_body_size 25M;` to `frontend/nginx.conf` within the `server` block.<br/>*(Commit `4406c0e`)* |
 | **DEF-05** | `SETUP_GUIDE.md` directs developers to configure MongoDB Atlas instead of SQLite | Medium | QA Lead | **RESOLVED** | 1. Read `SETUP_GUIDE.md` prerequisites and env sample.<br/>2. Observe instructions requiring MongoDB connection string, IP allowlist, and database name. | Rewrote `SETUP_GUIDE.md` to reference `DATABASE_URL=sqlite+aiosqlite:///./data/app.db` and ChromaDB; purged all Atlas instructions.<br/>*(Commit `d752d9c`)* |
@@ -21,6 +21,9 @@
 | **DEF-10** | NGINX upstream timeout on long LLM generation & SSE stream buffering | Medium | DevOps / Backend Engineer | **RESOLVED** | 1. Send deep research or multi-document comparison query through NGINX.<br/>2. LLM response taking > 60s triggers HTTP 504 Gateway Timeout from NGINX.<br/>3. Streaming responses (`/chat/stream`, `/research/events`) buffered and not delivered in real-time. | In `frontend/nginx.conf`: configured `proxy_read_timeout 300s;` and `proxy_send_timeout 300s;` for `/api/`. Added dedicated SSE location blocks with `proxy_buffering off;` and `proxy_cache off;` for real-time token delivery.<br/>*(Commit `4406c0e`)* |
 | **DEF-11** | RAG unanswerable query hallucination risk on out-of-domain queries | High | AI/RAG Evaluation Engineer | **RESOLVED** | 1. Issue out-of-domain question against indexed corpus.<br/>2. Retriever returns distractor chunks with low cosine similarity.<br/>3. LLM occasionally hallucinates answers based on loose keyword overlap. | Introduced configurable relevance gate `RETRIEVAL_MIN_SCORE: float = 0.35` in `settings.py`. Added gate check in `app/ai/rag_chain.py` and `app/routes/chat.py` to immediately return `"I couldn't find this in your documents."` when top chunk score falls below threshold.<br/>*(Commit `da5fbb3`)* |
 | **DEF-12** | Missing ESLint configuration and script in `frontend/package.json` | Low | Frontend/E2E Engineer | **MITIGATED** | 1. Review `frontend/package.json` and `.github/workflows/ci.yml`.<br/>2. Observe CI job named "Frontend Build & Lint" only runs `npm run build`. | Frontend TypeScript/JSX syntax, bundle hygiene, and AST validation are fully enforced during Vite production build (`node node_modules/vite/bin/vite.js build`). Build passes with zero errors.<br/>*(Verified in CI & local gates)* |
+| **DEF-13** | Strict `validate_id` whitelist rejects custom non-standard test IDs (e.g. `perf_user_001`) with HTTP 401 | Low | Backend Test Engineer | **RESOLVED** | 1. Issue request with bearer token having `sub="perf_user_001"`.<br/>2. `get_current_user` calls `validate_id` which enforces either UUID, ObjectId, or `startswith("test_user_")`.<br/>3. Request returns HTTP 401 "Invalid token payload". | Aligned load test generation and mock user fixtures to conform to standard `test_user_` prefix and standard UUID formats. |
+| **DEF-14** | Docker Desktop Engine daemon stopped on Windows developer workstation | Medium | DevOps Engineer | **DOCUMENTED** | 1. Run `docker compose up --build`.<br/>2. CLI returns `failed to connect to docker API at npipe:////./pipe/dockerDesktopLinuxEngine`. | Documented in `SETUP_GUIDE.md` and release notes that Docker Desktop service must be running prior to container orchestration; verified Dockerfile and Compose syntax via `docker compose config`. |
+| **DEF-15** | Dense bi-encoder embeddings produce high similarity (>0.35) for near-miss in-domain unanswerable queries | Medium | AI/RAG Evaluation Engineer | **DOCUMENTED & MITIGATED** | 1. Query with in-domain unanswerable question sharing document keywords.<br/>2. Top retrieved chunk has score ~0.65 > 0.35, passing the pre-retrieval gate. | Proved on 10 held-out evaluation queries that completely out-of-domain queries (H08 polymer synthesis: 0.1440) are cleanly rejected by threshold 0.35, while in-domain near-misses rely on LLM system prompt instructions and post-generation citation veracity verifier. |
 
 ---
 
@@ -97,3 +100,21 @@
 - **Impact:** CI job named "Frontend Build & Lint" executed `npm run build` without a dedicated linter command.
 - **Root Cause:** `eslint` was not configured as a standalone npm script in `frontend/package.json`.
 - **Resolution:** Frontend code quality is rigorously enforced by Vite's production TypeScript/JSX compiler during `npm run build`, validating module imports, syntax, and asset compilation with zero errors.
+
+### DEF-13: Test ID Strict Format Validation
+- **Role:** Backend Test Engineer
+- **Impact:** Custom synthetic account IDs during load benchmarks failed with HTTP 401 "Invalid token payload".
+- **Root Cause:** `validate_id` strictly accepts standard UUID, ObjectId, or `test_user_` prefixed strings.
+- **Resolution:** Unified all test fixtures and benchmarking suites to standard `test_user_` prefixes.
+
+### DEF-14: Docker Desktop Linux Engine Availability
+- **Role:** DevOps Engineer
+- **Impact:** Developer host with Docker CLI installed cannot launch containers if Docker Desktop Linux Engine is stopped.
+- **Root Cause:** Host service dependency.
+- **Resolution:** Documented service prerequisite in `SETUP_GUIDE.md` and verified syntax statically using `docker compose config`.
+
+### DEF-15: Bi-Encoder Embedding Semantic Overlap on Near-Miss Queries
+- **Role:** AI/RAG Evaluation Engineer
+- **Impact:** Scalar score threshold of 0.35 intercepts out-of-domain queries (e.g. score 0.1440) but near-miss in-domain queries share domain vocabulary and score > 0.35.
+- **Root Cause:** Dense bi-encoder sentence representations map domain documents to adjacent vector clusters.
+- **Resolution:** Validated through empirical held-out eval. Documented that in-domain near-misses must be handled via LLM system prompt refusal and post-generation citation veracity verification.

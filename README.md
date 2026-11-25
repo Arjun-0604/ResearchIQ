@@ -9,12 +9,12 @@
 ![ChromaDB](https://img.shields.io/badge/ChromaDB-Vector_Store-FF6B35)
 ![SQLite](https://img.shields.io/badge/SQLite-WAL_Mode-003B57?logo=sqlite&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose_Verified-2496ED?logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-156%2F157_passing-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-166%2F168_passing-brightgreen)
 ![Playwright](https://img.shields.io/badge/E2E-12%2F12_Playwright-2EAD33?logo=playwright&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-blue)
 
 **An enterprise-grade, agentic document intelligence and autonomous research platform.**<br/>
-Upload Multi-Page PDFs → Hybrid Retrieval (Dense + Lexical) → Cross-Encoder NLI Reranking → Claim-Level Citation Verification → Interactive PDF Text Highlighting → Autonomous Multi-Step LangGraph Research.
+Upload Multi-Page PDFs → Hybrid Retrieval (Dense + Lexical) → Cross-Encoder Neural Reranking → Claim-Level Citation Verification → Interactive PDF Text Highlighting (Autonomous Research) → Autonomous Multi-Step LangGraph Research.
 
 [Status](#-verification-status--portfolio-readiness) · [Problem Statement](#-problem-statement) · [Features](#-key-features) · [Architecture](#-system-architecture) · [Deep Technical Pillars](#-deep-technical-pillars) · [Evaluation](#-rag-evaluation--benchmarking) · [Docker Setup](#-docker-deployment) · [Testing](#-testing--quality-assurance) · [Security](#-security--tenant-isolation) · [Screenshots](#-application-ui-walkthrough) · [Limitations](#-known-limitations--disclosure) · [Demo Guide](docs/PROJECT_DEMO_GUIDE.md) · [Interview Prep](docs/INTERVIEW_PREPARATION.md) · [Resume Entry](docs/RESUME_PROJECT_ENTRY.md)
 
@@ -31,8 +31,8 @@ Upload Multi-Page PDFs → Hybrid Retrieval (Dense + Lexical) → Cross-Encoder 
 - **End-to-End Containerized Architecture:** Multi-container Docker deployment (FastAPI backend + React SPA served via NGINX reverse proxy). Both containers operate with continuous automated healthchecks (`Up (healthy)`) and run as an unprivileged application user (`appuser`, UID `10001`).
 - **Offline Local Transformer Embeddings:** Hugging Face `sentence-transformers/all-MiniLM-L6-v2` runs in pure offline mode (`HF_HUB_OFFLINE=1`, `local_files_only=True`) via a read-only host cache bind mount. Generates 384-dimensional dense vectors without requiring external model downloads at runtime.
 - **Real PDF Ingestion & ChromaDB Indexing:** Multi-page PDF uploads process to `ready` state, segmenting structured text chunks, generating dense embeddings, and indexing vectors into isolated ChromaDB collections inside Docker named volumes.
-- **Empirical Semantic Retrieval & Tenant Isolation:** Evaluated via in-container live vector queries and automated benchmarks (MRR: 1.000, Precision@1: 1.000). Cross-tenant queries return 0 chunks, and unauthorized document access is blocked with `HTTP 403 Forbidden`.
-- **Automated Citation Veracity Engine:** Decomposes synthesized answers into atomic claims, validates factual grounding against source context using Natural Language Inference (NLI), and maps claims directly to source document pages and character offsets.
+- **Empirical Semantic Retrieval & Tenant Isolation:** Evaluated via in-container live vector queries and automated benchmarks (MRR: 1.000, Precision@1: 1.000 on a controlled synthetic technical retrieval benchmark consisting of 4 queries and 6 chunks). Cross-tenant queries return 0 chunks, and unauthorized document access is blocked with `HTTP 403 Forbidden`.
+- **Automated Citation Veracity Engine:** Decomposes synthesized answers into atomic claims, validates factual grounding against source context combining bi-encoder semantic cosine similarity, lexical token overlap, and numerical consistency heuristics, and maps claims directly to source document pages and character offsets.
 - **Publication-Ready Dossier Export:** Generates valid, downloadable reports in PDF (ReportLab), Word (`.docx`), and Markdown formats.
 
 ### 2. Operational Limitations & Honest External Disclosure
@@ -48,7 +48,7 @@ Traditional enterprise document search relies on basic keyword search or naive v
 3. **Lack of Visual Verification:** Users cannot audit *where* in a 100-page PDF an AI drew its conclusion.
 4. **Prompt Injection & Data Tampering:** Adversarial text embedded within uploaded documents can break prompt delimiter structures and hijack model behavior.
 
-**ResearchIQ** solves these challenges through a unified, production-hardened platform featuring **Hybrid RAG**, **Cross-Encoder NLI Reranking**, **LangGraph Autonomous Research**, **Claim-Level Citation Verification with Visual PDF Provenance**, and **Structural Prompt-Injection Defenses**.
+**ResearchIQ** solves these challenges through a unified, production-hardened platform featuring **Hybrid RAG**, **Cross-Encoder Neural Reranking**, **LangGraph Autonomous Research**, **Claim-Level Citation Verification with Visual PDF Provenance (Autonomous Research Workspace)**, and **Structural Prompt-Injection Defenses**.
 
 ---
 
@@ -58,13 +58,13 @@ Traditional enterprise document search relies on basic keyword search or naive v
 | :--- | :--- |
 | 📄 **Native PDF Ingestion & OCR** | Text extraction via native `pypdf.PdfReader` with automated PyTesseract OCR fallback for scanned papers (pre-installed in Docker image via `tesseract-ocr` & `poppler-utils`; optional on bare-metal host). |
 | 🔍 **Hybrid Retrieval Engine** | 70% dense cosine vector similarity (`all-MiniLM-L6-v2`) + 30% lexical n-gram token overlap with reciprocal score calibration. |
-| ⚖️ **Cross-Encoder NLI Reranker** | Natural Language Inference reranking (`cross-encoder/ms-marco-MiniLM-L-6-v2`) scoring premise-hypothesis cross-attention with automated circuit-breaker fallback. |
-| 🎯 **Claim-Level Veracity Verification** | Automated claim extraction decomposing AI answers into atomic sentences; scores each claim as `supported`, `partially supported`, or `unsupported`. |
-| 🔎 **Visual PDF Provenance** | Interactive in-app PDF viewer modal powered by `pdfjs-dist` with direct page navigation and automatic text bounding-box highlighting for cited excerpts. |
+| ⚖️ **Cross-Encoder Neural Reranker** | Neural passage reranking (`cross-encoder/ms-marco-MiniLM-L-6-v2`) scoring query-passage cross-attention with automated circuit-breaker fallback. |
+| 🎯 **Claim-Level Veracity Verification** | Automated claim verification combining bi-encoder semantic cosine similarity, lexical token overlap, and numerical consistency heuristics; scores claims as `supported`, `partially supported`, or `unsupported`. |
+| 🔎 **Visual PDF Provenance** | Interactive in-app PDF viewer in the Autonomous Research workspace powered by `pdfjs-dist`, deriving highlight positions from PDF.js text-layer information and anchor phrases (interactive chat displays static citation badges). |
 | 🔬 **LangGraph Autonomous Agent** | Multi-step agentic research graph: dynamic query decomposition, conditional routing (documents vs web vs both), evidence aggregation, and synthesis. |
 | ⚡ **Real-Time SSE Streaming** | Live token-by-token LLM generation and real-time agent execution progress via Server-Sent Events with resilient client auto-reconnect. |
 | 🛡️ **P0 Application Security** | Strict cross-tenant IDOR scoping, XML delimiter injection neutralization (`SafePromptStr`), sliding-window rate limiting, and PDF magic-byte checks. |
-| 📊 **Offline RAG Benchmark** | Golden dataset benchmark measuring Hit Rate@K, MRR, generation faithfulness, and citation attribution accuracy. |
+| 📊 **Offline RAG Benchmark** | Golden dataset benchmark measuring Hit Rate@K, MRR, generation faithfulness, and citation attribution accuracy (MRR 1.000 / Precision@1 1.000 achieved on a controlled synthetic technical retrieval benchmark of 4 queries and 6 chunks). |
 | 🐳 **Production Containerization** | Hardened Dockerfiles (non-root `appuser`, healthchecks, named volumes, read-only host model cache mount) and NGINX reverse proxy. |
 | 📑 **Multi-Format Export** | Automated generation of research dossiers into publication-quality PDF (ReportLab), Microsoft Word (`.docx`), and Markdown formats. |
 
@@ -144,15 +144,15 @@ flowchart LR
     DocNode --> SynthNode[generate_answer<br/>Multi-Source Synthesis]
     WebNode --> SynthNode
     BothNode --> SynthNode
-    SynthNode --> VerifyNode[verify_citations<br/>Claim-Level NLI Verification]
+    SynthNode --> VerifyNode[verify_citations<br/>Claim-Level Citation Verification]
     VerifyNode --> End([Dossier Complete + SSE Event])
 ```
 
 ### 4. Claim-Level Citation Verification & Visual Provenance
 1. **Atomic Claim Splitting:** Synthesized answers are decomposed into atomic testable claims using regex sentence tokenization.
-2. **Entailment Scoring:** Each claim is scored against the retrieved context passage using lexical overlap and NLI entailment.
-3. **Veracity Classification:** Claims with confidence $\ge 0.70$ are marked `supported`; claims without supporting context are marked `unsupported`.
-4. **Visual PDF Viewer:** When a user clicks a citation trigger (e.g., `[Doc: annual_report.pdf, Page: 4]`), the client opens the target PDF in a modal, jumps directly to the cited page, and renders an active highlight box over the exact cited text snippet.
+2. **Alignment & Veracity Scoring:** Claim-level citation verification combines bi-encoder semantic cosine similarity, lexical token overlap, and numerical consistency heuristics to assess whether generated claims are supported by retrieved evidence (distinct from Cross-Encoder retrieval reranking).
+3. **Veracity Classification:** Claims with score $\ge 0.50$ are marked `supported`; claims with intermediate score ($0.30 \le \text{score} < 0.50$) are marked `partially supported`; ungrounded claims ($< 0.30$) are marked `unsupported`.
+4. **Visual PDF Viewer (Research Workspace):** In the Autonomous Research workspace, clicking a citation trigger opens the target PDF in a dual-pane modal, jumps directly to the cited page, and renders active highlights derived from the PDF.js text layer (interactive chat displays static citation badges).
 
 ### 5. Defensive Prompt-Injection Isolation
 All external documents and web evidence are interpolated into structured boundary tags:
@@ -168,13 +168,13 @@ ResearchIQ includes an automated empirical evaluation benchmark (`backend/tests/
 | Evaluation Metric | Target Benchmark | Achieved Test Score | Assessment |
 | :--- | :--- | :--- | :--- |
 | **Hit Rate@K** | $\ge 0.85$ | **1.00 (100%)** | Top-$K$ candidate chunks contain ground-truth context. |
-| **Mean Reciprocal Rank (MRR)** | $\ge 0.75$ | **1.000** | Ground-truth context consistently ranks at index 1. |
-| **Precision@1** | $\ge 0.80$ | **1.000** | Top candidate is the exact target answer passage. |
-| **Generation Faithfulness** | $\ge 0.80$ | **High Entailment** | Synthesized claims strictly entailed by provided premise. |
+| **Mean Reciprocal Rank (MRR)** | $\ge 0.75$ | **1.000** | Ground-truth context consistently ranks at index 1 (achieved on a controlled synthetic technical retrieval benchmark consisting of 4 queries and 6 chunks). |
+| **Precision@1** | $\ge 0.80$ | **1.000** | Top candidate is the exact target answer passage (achieved on a controlled synthetic technical retrieval benchmark consisting of 4 queries and 6 chunks). |
+| **Generation Faithfulness** | $\ge 0.80$ | **High Alignment** | Synthesized claims supported by provided evidence context. |
 | **Citation Attribution** | $\ge 0.90$ | **1.00 (100%)** | Extracted citations correctly match document ID and page index. |
 
 > [!NOTE]
-> **Controlled Benchmark Corpus:** These evaluation scores validate the deterministic scoring algorithms, vector similarity, and metric pipelines against a controlled technical corpus. They demonstrate architectural correctness under standardized testing conditions.
+> **Controlled Benchmark Corpus:** These evaluation scores validate the deterministic scoring algorithms, vector similarity, and metric pipelines against a controlled technical corpus (e.g. ChromaDB benchmark: 4 queries, 6 chunks). They demonstrate architectural correctness under standardized testing conditions.
 
 ---
 
@@ -205,7 +205,7 @@ ResearchIQ features a modern, responsive user interface styled with Tailwind CSS
 ![ResearchIQ Landing Page](docs/screenshots/01_landing_page.png)
 
 ### 2. User Authentication & Access Control
-Secure JWT token-based authentication interface with Argon2 password hashing and tenant identity binding.
+Secure JWT token-based authentication interface with bcrypt password hashing (72-byte safe UTF-8 representation) and tenant identity binding.
 
 | Login Interface | Account Registration |
 |:---:|:---:|
@@ -250,8 +250,8 @@ Once authenticated, researchers interact with a multi-pane split-screen workspac
 > 2. Register or log in with your credentials.
 > 3. **Dashboard View (`/dashboard`):** Capture the active document list, workspace analytics cards, and PDF upload dropzone.
 > 4. **Document Ingestion (`/documents`):** Upload a sample multi-page PDF (e.g. an earnings report or technical whitepaper) and capture the extraction status chips (`Processing` → `Ready`).
-> 5. **Interactive PDF Viewer (`/documents/:id`):** Open a processed document in the dual-pane viewer. Select a cited claim to showcase the bounding-box highlight overlay on the exact source page.
-> 6. **Autonomous Agent Chat (`/chat`):** Ask a query to display retrieval context chips, NLI veracity percentage, and cited quotes.
+> 5. **Interactive PDF Viewer (`/research`):** In the Autonomous Research workspace, open a processed document in the dual-pane viewer. Select a cited claim to showcase the text-layer highlight overlay on the exact source page.
+> 6. **Autonomous Agent Chat (`/chat`):** Ask a query to display retrieval context chips, citation veracity percentage, and cited quotes (interactive chat displays static citation badges; dual-pane in-app PDF viewing and highlighting is featured in the Autonomous Research workspace).
 > 7. Save captured images into `docs/screenshots/` (e.g., `04_dashboard_view.png`, `05_pdf_viewer_highlight.png`, `06_agentic_chat.png`).
 
 ---
@@ -342,7 +342,7 @@ npm run dev
 ResearchIQ enforces rigorous automated testing across unit, integration, benchmark, and browser end-to-end levels:
 
 ```bash
-# 1. Complete backend test suite (157 tests: 156 passed, 1 skipped)
+# 1. Complete backend test suite (168 tests: 166 passed, 2 skipped)
 cd backend
 python -m pytest tests -v
 
@@ -362,7 +362,7 @@ python -m pytest tests/test_export_service.py -v
 cd frontend
 npm run build
 
-# 7. Playwright End-to-End browser test suite (12 user journeys)
+# 7. Playwright End-to-End browser test suite (12 user journeys - validates UI workflows via mocked API route interception)
 cd frontend
 node node_modules/@playwright/test/cli.js test --reporter=list
 ```
@@ -402,10 +402,10 @@ In accordance with transparent engineering principles, the operational boundarie
 
 - **Full-Stack Agentic Document Intelligence Platform:** Architected an enterprise-grade AI research assistant using FastAPI, React 18, LangGraph, and ChromaDB, enabling semantic retrieval, claim verification, and multi-format reporting.
 - **Hybrid RAG & Cross-Encoder Reranking:** Engineered a multi-stage retrieval pipeline combining 384-dimensional dense vectors (`all-MiniLM-L6-v2`) with lexical n-gram token overlap, reranked via a cross-attention Cross-Encoder with circuit-breaker fallback.
-- **Fact-Grounded Citation Verification & Visual Provenance:** Implemented automated claim decomposition and Natural Language Inference (NLI) veracity scoring, paired with an interactive in-app PDF viewer rendering text bounding-box highlights on cited source pages.
+- **Fact-Grounded Citation Verification & Visual Provenance:** Implemented automated claim-level citation verification combining bi-encoder semantic cosine similarity, lexical token overlap, and numerical consistency heuristics, paired with interactive in-app PDF page navigation and text-layer highlighting in the Autonomous Research workspace (interactive chat displays static citation badges).
 - **Autonomous Multi-Agent Research Graph:** Built a cyclic LangGraph state machine supporting dynamic query decomposition, conditional routing (internal files vs. external web), parallel evidence synthesis, and Server-Sent Events (SSE) streaming.
 - **Production Containerization & Security:** Deployed hardened multi-container Docker Compose architecture featuring non-root users, NGINX reverse proxy, offline model bind-mounting, sliding-window rate limiting, and cross-tenant vector isolation.
-- **Comprehensive Quality Assurance:** Authored 157 automated tests (156 passed, 1 skipped) and 12 Playwright browser journeys, achieving MRR 1.000 and Precision@1 1.000 on technical retrieval evaluation benchmarks.
+- **Comprehensive Quality Assurance:** Authored 168 automated backend tests (166 passed, 2 skipped requiring host OCR stack and live OpenRouter credentials respectively) and 12 Playwright browser journeys (validating UI workflows via mocked API route interception), achieving MRR 1.000 and Precision@1 1.000 on a controlled synthetic technical retrieval benchmark consisting of 4 queries and 6 chunks.
 
 > For detailed ATS-formatted variations, one-page resume formats, and impact metrics, see [docs/RESUME_PROJECT_ENTRY.md](docs/RESUME_PROJECT_ENTRY.md).
 

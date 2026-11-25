@@ -21,7 +21,7 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
    - [12. LangGraph State Machine](#12-langgraph-state-machine)
    - [13. Agentic Workflows & Multi-Agent Collaboration](#13-agentic-workflows--multi-agent-collaboration)
    - [14. Citation Verification & Provenance](#14-citation-verification--provenance)
-   - [15. Natural Language Inference (NLI)](#15-natural-language-inference-nli)
+   - [15. Claim-Level Citation Verification Engine](#15-claim-level-citation-verification-engine)
    - [16. PDF Extraction & Chunking Strategy](#16-pdf-extraction--chunking-strategy)
    - [17. Multi-Tenant Isolation & Data Security](#17-multi-tenant-isolation--data-security)
    - [18. FastAPI & Asynchronous Python](#18-fastapi--asynchronous-python)
@@ -38,7 +38,7 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
 ## 1. Elevator Pitches
 
 ### ⏱️ The 30-Second Pitch (High-Impact Recruiter / Screen)
-> *"I built **ResearchIQ**, an enterprise-grade document intelligence platform that eliminates LLM hallucinations in research. It uses a hybrid RAG pipeline combining 384-dimensional dense vectors with lexical keyword matching, reranked by a neural Cross-Encoder to achieve an MRR of 1.000. Crucially, it decomposes synthesized answers into atomic claims and verifies them using Natural Language Inference, visually highlighting exact supporting quotes directly on source PDF pages. The entire system is containerized with Docker, thoroughly tested across 157 automated test suites, and runs offline embeddings with zero cloud dependencies."*
+> *"I built **ResearchIQ**, an enterprise-grade document intelligence platform that eliminates LLM hallucinations in research. It uses a hybrid RAG pipeline combining 384-dimensional dense vectors with lexical keyword matching, reranked by a neural Cross-Encoder to achieve an MRR of 1.000 (synthetic benchmark). Crucially, it decomposes synthesized answers into atomic claims and verifies them combining bi-encoder cosine similarity, lexical token overlap, and numerical consistency heuristics, visually highlighting supporting quotes in the research workspace PDF viewer. The entire system is containerized with Docker, thoroughly tested with 168 automated tests (166 passed, 2 skipped), and runs offline embeddings with zero cloud dependencies."*
 
 ---
 
@@ -47,9 +47,9 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
 >
 > *To solve this, I designed a two-stage retrieval pipeline: stage one blends dense bi-encoder embeddings (`all-MiniLM-L6-v2`) at 70% and lexical n-gram scoring at 30%; stage two reranks the top-10 candidates through a cross-attention Cross-Encoder with circuit-breaker protection.*
 >
-> *For answer generation, I built a cyclic LangGraph state machine that decomposes complex inquiries, routes between internal documents and live web search, and validates synthesized answers through a claim-level NLI verification engine. Every verified claim links directly to an embedded PDF canvas that highlights the exact source bounding boxes.*
+> *For answer generation, I built a cyclic LangGraph state machine that decomposes complex inquiries, routes between internal documents and live web search, and validates synthesized answers through a claim-level citation verification engine combining bi-encoder semantic cosine similarity, lexical token overlap, and numerical consistency heuristics. In the Autonomous Research workspace, verified claims link directly to an embedded PDF canvas that navigates to the cited page and highlights the text in-place (interactive chat displays static citation badges).*
 >
-> *The backend is containerized in Docker, enforces strict multi-tenant isolation, and is verified with 156 passing backend tests, 12 Playwright E2E suites, and benchmarked at 1.000 MRR and 1.000 Precision@1."*
+> *The backend is containerized in Docker, enforces strict multi-tenant isolation, and is verified with 168 automated backend tests (166 passed, 2 skipped requiring host OCR stack and live OpenRouter credentials respectively), 12 Playwright browser journeys (validating UI workflows via mocked API route interception), and benchmarked at 1.000 MRR and 1.000 Precision@1 on a controlled synthetic technical retrieval benchmark (4 queries, 6 chunks)."*
 
 ---
 
@@ -60,13 +60,13 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
 >
 > *First, on data ingestion: PDFs are parsed via `pypdf` with OCR fallback for rasterized scans. Documents are split using recursive character chunking into 1,000-character blocks with 200-character semantic overlap, preserving page numbers, character offsets, and header hierarchies. Vector embeddings are generated using a locally mounted Hugging Face `all-MiniLM-L6-v2` model running 100% offline, indexed into tenant-isolated ChromaDB collections.*
 >
-> *Second, on retrieval: naive vector similarity often fails on exact alphanumeric codes or rare jargon. I implemented a hybrid retrieval mechanism that fuses 70% dense cosine similarity with 30% lexical token overlap. The top 10 candidates are then fed into a `cross-encoder/ms-marco-MiniLM-L-6-v2` reranker, performing all-to-all cross-attention across query and passage tokens. This achieved an empirical MRR of 1.000 and Precision@1 of 1.000 on technical evaluation benchmarks.*
+> *Second, on retrieval: naive vector similarity often fails on exact alphanumeric codes or rare jargon. I implemented a hybrid retrieval mechanism that fuses 70% dense cosine similarity with 30% lexical token overlap. The top 10 candidates are then fed into a `cross-encoder/ms-marco-MiniLM-L-6-v2` reranker, performing all-to-all cross-attention across query and passage tokens. This achieved an empirical MRR of 1.000 and Precision@1 of 1.000 on technical evaluation benchmarks (achieved on a controlled synthetic technical retrieval benchmark consisting of 4 queries and 6 chunks).*
 >
 > *Third, on multi-agent execution: using LangGraph, I structured an asynchronous state machine with cyclic conditional routing. A Query Planner decomposes complex prompts; an Orchestrator conditionally routes queries to internal ChromaDB collections or external web APIs via Tavily; and an Evidence Synthesizer streams findings via Server-Sent Events (SSE).*
 >
-> *Fourth, on factual veracity: I built an automated claim verification engine. It decomposes answers into atomic propositions, executes Natural Language Inference (NLI) entailment scoring against source passages, and outputs a confidence score. If verified, claims are mapped to coordinates and rendered in a dual-pane React canvas (`pdfjs-dist`), highlighting the exact supporting sentences on the original PDF page.*
+> *Fourth, on factual veracity: I built an automated claim verification engine. It combines bi-encoder semantic cosine similarity, lexical token overlap, and numerical consistency heuristics to assess whether generated claims are supported by retrieved evidence (distinct from Cross-Encoder retrieval reranking). In the Autonomous Research workspace, verified claims link to an embedded React canvas (`pdfjs-dist`), where the frontend derives highlight positions from PDF.js text-layer information and anchor phrases to highlight supporting sentences on the original PDF page (interactive chat displays static citation badges).*
 >
-> *Finally, the system is fully productionized: multi-container Docker Compose with non-root security (`appuser`, UID 10001), NGINX reverse proxy, JWT authentication with Argon2, and 156 passing automated backend tests plus 12 Playwright journeys."*
+> *Finally, the system is fully productionized: multi-container Docker Compose with non-root security (`appuser`, UID 10001), NGINX reverse proxy, JWT authentication with bcrypt (72-byte safe hashing), and 168 automated backend tests (166 passed, 2 skipped requiring host OCR stack and live OpenRouter credentials respectively) plus 12 Playwright browser journeys (validating UI workflows via mocked API route interception)."*
 
 ---
 
@@ -88,7 +88,7 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
 - **Technical Explanation:** An architectural pattern that extends LLM capabilities by dynamically retrieving authoritative knowledge from an external database conditioned on the user prompt, inserting that knowledge into the model's context window ($Context$), and prompting the model to generate the response conditioned on $P(Y \mid X, Context)$.
 - **How ResearchIQ Uses It:** Implemented across `backend/app/ai/`. Ingests user PDFs, segments them into chunks, indexes them into ChromaDB, retrieves relevant contexts at runtime, and feeds them into the generation prompt with citation boundaries.
 - **Interviewer Follow-Up:** *"What are the most common points of failure in an enterprise RAG system?"*
-  - **Answer:** *"The four primary failure modes are: 1) Retrieval failure (the relevant passage is missed due to poor embedding alignment or chunk boundary cuts); 2) Context window pollution (irrelevant chunks degrade generation quality); 3) Synthesis hallucination (the model generates claims not present in context); and 4) Citation mismatch (the model attributes claims to the wrong source page). ResearchIQ tackles 1 and 2 with hybrid search + Cross-Encoder reranking, and 3 and 4 with claim-level NLI verification."*
+  - **Answer:** *"The four primary failure modes are: 1) Retrieval failure (the relevant passage is missed due to poor embedding alignment or chunk boundary cuts); 2) Context window pollution (irrelevant chunks degrade generation quality); 3) Synthesis hallucination (the model generates claims not present in context); and 4) Citation mismatch (the model attributes claims to the wrong source page). ResearchIQ tackles 1 and 2 with hybrid search + Cross-Encoder reranking, and 3 and 4 with claim-level citation verification combining bi-encoder cosine similarity, lexical overlap, and numerical checks."*
 
 ---
 
@@ -97,7 +97,7 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
 - **Technical Explanation:** A mathematical mapping $\vec{v} = f(\text{text}) \in \mathbb{R}^d$ that projects variable-length linguistic tokens into a continuous, fixed-dimensional latent space. Trained via contrastive objectives (e.g., InfoNCE) such that semantic similarity correlates with directional proximity (cosine of the angle between vectors).
 - **How ResearchIQ Uses It:** Employs `sentence-transformers/all-MiniLM-L6-v2` in `backend/app/ai/embeddings.py`, generating $d=384$ dimensional dense vectors. Runs 100% offline (`HF_HUB_OFFLINE=1`, `local_files_only=True`) using host-mounted model weights.
 - **Interviewer Follow-Up:** *"Why did you select `all-MiniLM-L6-v2` (384-d) over a 1536-d model like OpenAI's `text-embedding-3-small`?"*
-  - **Answer:** *"1) Complete offline autonomy: no API network latency, rate limits, or external privacy concerns; 2) Compute efficiency: 384 dimensions require 75% less RAM and vector search compute than 1536-d vectors, yielding <15ms retrieval times; 3) Empirical sufficiency: on document retrieval benchmarks, it provides excellent semantic separation for paragraph-scale text."*
+  - **Answer:** *"1) Complete offline autonomy: no API network latency, rate limits, or external privacy concerns; 2) Compute efficiency: 384 dimensions require 75% less RAM and vector search compute than 1536-d vectors, optimizing retrieval speed and memory footprint; 3) Empirical sufficiency: on document retrieval benchmarks, it provides excellent semantic separation for paragraph-scale text."*
 
 ---
 
@@ -166,7 +166,7 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
   Yields superior ranking accuracy over bi-encoders, but is computationally expensive ($O(K \cdot (L_q + L_p)^2)$), which is why it is used only as a second-stage reranker over top-$K$ candidates.
 - **How ResearchIQ Uses It:** In `backend/app/ai/reranker.py`, wrapping `cross-encoder/ms-marco-MiniLM-L-6-v2`. It takes top hybrid candidates, scores them via bounded thread pool execution, applies sigmoid mapping to $[0, 1]$, and features a circuit-breaker fallback that gracefully reverts to first-stage hybrid scores if the neural reranker encounters memory or runtime timeouts.
 - **Interviewer Follow-Up:** *"Why not run the Cross-Encoder over the entire database of 100,000 chunks?"*
-  - **Answer:** *"Computational complexity. Running all-to-all attention across 100,000 documents for a single query would take tens of seconds and require prohibitive GPU resources. The two-stage paradigm (Bi-encoder candidate retrieval in sub-15ms, followed by Cross-Encoder reranking of the top candidates in sub-50ms) achieves the optimal trade-off between latency and ranking precision."*
+  - **Answer:** *"Computational complexity. Running all-to-all attention across 100,000 documents for a single query would take tens of seconds and require prohibitive GPU resources. The two-stage paradigm (Bi-encoder candidate retrieval for high recall, followed by Cross-Encoder reranking of the top candidates for high precision) achieves the optimal trade-off between retrieval efficiency and ranking precision."*
 
 ---
 
@@ -203,21 +203,19 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
 
 ### 14. Citation Verification & Provenance
 - **Simple Analogy:** An academic peer reviewer who demands that every factual statement in a dissertation footnote the exact book, edition, and page where the fact was published.
-- **Technical Explanation:** The algorithmic process of decomposing generated text into discrete atomic claims, matching each claim against retrieved source context, calculating a factual entailment score, and establishing cryptographic or positional provenance (document ID, page number, character start/end offsets, bounding boxes).
-- **How ResearchIQ Uses It:** In `backend/app/ai/citation_verifier.py`. It parses generated answers into sentences, maps them against retrieved chunk metadata, performs NLI veracity evaluation, and constructs citation objects passed to the frontend for UI badging and PDF jumping.
+- **Technical Explanation:** The algorithmic process of decomposing generated text into discrete atomic claims, matching each claim against retrieved source context, calculating factual support scores, and establishing positional provenance (document ID, page number, character start/end offsets, and anchor phrases).
+- **How ResearchIQ Uses It:** In `backend/app/ai/citation_verifier.py`. It parses generated answers into sentences, maps them against retrieved chunk metadata, combines bi-encoder semantic cosine similarity, lexical token overlap, and numerical consistency heuristics to evaluate veracity, and constructs citation objects passed to the frontend for UI badging and PDF navigation.
 - **Interviewer Follow-Up:** *"How do you handle claims that synthesize facts from two different pages?"*
   - **Answer:** *"Our claim decomposition splits compound sentences at coordinating conjunctions into atomic sub-claims. If an insight inherently spans multiple sources, the verifier permits multi-chunk provenance arrays, attributing sub-premises to their respective source chunks."*
 
 ---
 
-### 15. Natural Language Inference (NLI)
-- **Simple Analogy:** A courtroom judge determining whether a piece of evidence (premise) **proves** (entailment), **disproves** (contradiction), or is **irrelevant to** (neutral) a witness statement (hypothesis).
-- **Technical Explanation:** A foundational NLP classification task where a model evaluates the relationship between Premise ($P$) and Hypothesis ($H$), outputting probabilities over three classes:
-  $$P(\text{Entailment}), \quad P(\text{Contradiction}), \quad P(\text{Neutral})$$
-  Typically trained on datasets like MNLI or SNLI using cross-attention transformers.
-- **How ResearchIQ Uses It:** In `backend/app/ai/citation_verifier.py`. Treats the retrieved document passage as Premise $P$ and the generated LLM claim as Hypothesis $H$. A claim is deemed verified only if $P(\text{Entailment}) \ge \tau$ (threshold $\tau = 0.70$).
-- **Interviewer Follow-Up:** *"Why use NLI instead of just asking the LLM 'Did you hallucinate this?'"*
-  - **Answer:** *"Self-evaluation with the same LLM suffers from sycophancy, confirmation bias, and identical prompt blind spots. A dedicated NLI classification model or deterministic entailment algorithm provides an independent, objective veracity gate with predictable calibration."*
+### 15. Claim-Level Citation Verification Engine
+- **Simple Analogy:** An academic peer reviewer who checks every claim in a paper against cited evidence to ensure numbers, entities, and assertions are factually supported.
+- **Technical Explanation:** Claim-level citation verification combines bi-encoder semantic cosine similarity, lexical token overlap, and numerical consistency heuristics to assess whether generated claims are supported by retrieved evidence. Unlike Cross-Encoder reranking (which uses full cross-attention during retrieval), citation verification evaluates synthesized statements against candidate context passages using sentence-level decomposition, similarity scoring ($\ge 0.50$ supported, $0.30 \le \text{score} < 0.50$ partially supported, $< 0.30$ unsupported), token n-gram overlap, and regex numerical consistency checks.
+- **How ResearchIQ Uses It:** In `backend/app/ai/citation_verifier.py`. Answers are split into atomic propositions, evaluated against retrieved chunks using semantic similarity, lexical overlap, and numerical consistency heuristics, and assigned veracity confidence scores.
+- **Interviewer Follow-Up:** *"Why use dedicated citation verification instead of just asking the LLM 'Did you hallucinate this?'"*
+  - **Answer:** *"Self-evaluation with the same LLM suffers from sycophancy, confirmation bias, and identical prompt blind spots. Combining deterministic lexical overlap, bi-encoder semantic similarity, and numerical consistency heuristics provides an objective, transparent, and reproducible verification gate."*
 
 ---
 
@@ -253,9 +251,9 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
 ### 19. React 18 & In-Browser PDF Rendering
 - **Simple Analogy:** An interactive digital blueprint viewer that renders high-resolution blueprints in the browser and paints a bright yellow marker over the exact room mentioned in an architect's report.
 - **Technical Explanation:** A Single Page Application built on React 18 using functional components, hooks (`useEffect`, `useState`, `useRef`), and Tailwind CSS. Employs Mozilla's `pdfjs-dist` engine to parse PDF binary streams client-side, rendering vector text layers onto HTML5 `<canvas>` elements and calculating absolute CSS bounding-box overlays for highlighted citation spans.
-- **How ResearchIQ Uses It:** In `frontend/src/components/PDFViewer.jsx`, rendering dual-pane research views with deep-linking to specific page numbers and bounding-box coordinates received from the backend.
+- **How ResearchIQ Uses It:** In `frontend/src/components/PDFViewer.jsx`, rendering dual-pane research views in the Autonomous Research workspace with deep-linking to specific page numbers where highlight positions are derived client-side from PDF.js text-layer information and anchor phrases (interactive chat displays static citation badges).
 - **Interviewer Follow-Up:** *"How does `pdfjs-dist` map text coordinates to visual highlights on varying screen sizes and zoom levels?"*
-  - **Answer:** *"PDF coordinates are defined in Points ($72 \text{ DPI}$) originating from the bottom-left corner. `pdfjs-dist` provides a viewport transformation matrix that scales points to CSS pixels based on the current canvas zoom scale: $x_{\text{canvas}} = x_{\text{pdf}} \cdot \text{scale}$, allowing responsive text layer highlights."*
+  - **Answer:** *"When highlighting in the Autonomous Research workspace, the frontend matches anchor phrases against the PDF.js rendered text layer, computing bounding rectangles in viewport space scaled by the canvas transformation matrix. This avoids brittle backend coordinates and guarantees responsive text highlights across different screen resolutions and zoom levels."*
 
 ---
 
@@ -276,9 +274,9 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
   - Information Retrieval Evaluation:
     - **MRR (Mean Reciprocal Rank):** $\text{MRR} = \frac{1}{|Q|} \sum_{i=1}^{|Q|} \frac{1}{\text{rank}_i}$
     - **Precision@K:** Ratio of relevant retrieved documents in top-$K$.
-- **How ResearchIQ Uses It:** Automated backend test suite and 12 Playwright browser journeys. Live ChromaDB retrieval evaluation (`backend/tests/test_chromadb_retrieval_benchmark.py`) achieved **MRR: 1.000** and **Precision@1: 1.000**.
+- **How ResearchIQ Uses It:** Automated backend test suite (166 passed, 2 skipped requiring host OCR stack and live OpenRouter credentials respectively) and 12 Playwright browser journeys (validating UI workflows via mocked API route interception). Live ChromaDB retrieval evaluation (`backend/tests/test_chromadb_retrieval_benchmark.py`) achieved **MRR: 1.000** and **Precision@1: 1.000** on a controlled synthetic technical retrieval benchmark consisting of 4 queries and 6 chunks.
 - **Interviewer Follow-Up:** *"What does an MRR of 1.000 signify mathematically?"*
-  - **Answer:** *"It means that for every query in the evaluation benchmark, the ground-truth authoritative document chunk was ranked at position #1 ($\text{rank}_i = 1$, reciprocal rank $\frac{1}{1} = 1.0$) by the hybrid retrieval and reranking pipeline."*
+  - **Answer:** *"It means that for every query in the evaluation benchmark, the ground-truth authoritative document chunk was ranked at position #1 ($\text{rank}_i = 1$, reciprocal rank $\frac{1}{1} = 1.0$) by the hybrid retrieval and reranking pipeline across the benchmark dataset."*
 
 ---
 
@@ -294,13 +292,13 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
 ## 3. Top 20 Technical Interview Q&As
 
 ### Q1: What is the primary difference between a Bi-Encoder and a Cross-Encoder?
-> **Answer:** *"A Bi-Encoder encodes the query and document independently into two separate dense vectors, allowing document vectors to be pre-calculated and searched in sub-15ms using cosine similarity. A Cross-Encoder feeds both query and document tokens simultaneously into a single transformer, computing cross-attention across all token pairs. Cross-encoders are far more accurate at scoring relevance, but are too computationally slow for initial retrieval across thousands of documents. That's why we use Bi-Encoders for candidate retrieval (top-10) and Cross-Encoders for reranking."*
+> **Answer:** *"A Bi-Encoder encodes the query and document independently into two separate dense vectors, allowing document vectors to be pre-calculated and searched efficiently using cosine similarity. A Cross-Encoder feeds both query and document tokens simultaneously into a single transformer, computing cross-attention across all token pairs. Cross-encoders are far more accurate at scoring relevance, but are too computationally slow for initial retrieval across thousands of documents. That's why we use Bi-Encoders for candidate retrieval (top-10) and Cross-Encoders for reranking."*
 
 ### Q2: What is chunk overlap and why is it essential in RAG?
-> **Answer:** *"Chunk overlap is the number of tokens shared between adjacent text segments (in our case, 50 tokens on a 500-token window). Without overlap, critical semantic facts, co-referencing pronouns, or numerical figures split across the exact cutoff boundary would be lost or rendered uninterpretable to the embedding model."*
+> **Answer:** *"Chunk overlap is the number of characters shared between adjacent text segments (in our case, 200 characters on a 1,000-character window via RecursiveCharacterTextSplitter). Without overlap, critical semantic facts, co-referencing pronouns, or numerical figures split across the exact cutoff boundary would be lost or rendered uninterpretable to the embedding model."*
 
 ### Q3: How does ResearchIQ ensure citations are factually accurate and not hallucinated?
-> **Answer:** *"We use an automated claim-level Natural Language Inference (NLI) pipeline. Rather than trusting the LLM's raw output, the system parses the synthesized answer into atomic factual sentences. Each sentence is treated as a hypothesis and tested against the retrieved text chunks (premises) using an NLI entailment classifier. Only claims scoring above our entailment threshold ($\ge 0.70$) receive verified citation badges linked to source page coordinates."*
+> **Answer:** *"Claim-level citation verification combines bi-encoder semantic cosine similarity, lexical token overlap, and numerical consistency heuristics to assess whether generated claims are supported by retrieved evidence. Rather than trusting raw LLM output, the system decomposes answers into atomic propositions, scores alignment against retrieved chunks, checks numerical consistency, and assigns verification confidence scores. In the Autonomous Research workspace, verified claims deep-link to source pages using PDF.js text-layer anchoring (interactive chat displays static citation badges). This component is distinct from Cross-Encoder reranking used in retrieval."*
 
 ### Q4: Explain the Write-Ahead Logging (WAL) mode in SQLite, its advantages, and its operational constraints.
 > **Answer:** *"In standard rollback journal mode, SQLite locks the entire database file during writes, blocking readers. In WAL mode (`PRAGMA journal_mode=WAL;`), changes are appended to a separate `.wal` file, allowing concurrent readers to read uncontested while a writer appends data. This significantly increases concurrency for our FastAPI application.
@@ -311,7 +309,7 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
 > **Answer:** *"Weighted score fusion normalizes and multiplies raw similarity scores ($0.7 \times \text{dense} + 0.3 \times \text{lexical}$). RRF is a rank-based fusion algorithm: $\text{RRF}(d) = \sum \frac{1}{k + r(d)}$. RRF does not require calibrating or normalizing scores across fundamentally different distributions, making it robust when combining dense cosine scores with unbounded BM25 scores."*
 
 ### Q6: How does the in-browser PDF viewer highlight citations?
-> **Answer:** *"When a document is ingested, we record the page number and character offsets for each chunk. The citation verifier matches claims to these offsets. On the frontend, `pdfjs-dist` renders the PDF on an HTML5 canvas and generates an underlying text layer. We calculate the bounding box coordinates of the matching text spans and overlay a semi-transparent SVG or CSS highlight box over the exact rendered words."*
+> **Answer:** *"When a document is ingested, we record the page number and character offsets for each chunk. The citation verifier matches claims to these offsets. In the Autonomous Research workspace, `pdfjs-dist` renders the PDF on an HTML5 canvas and generates an underlying text layer. The frontend matches anchor phrases against the text layer to derive highlight bounding spans and renders highlight overlays over the matching words (interactive chat displays static citation badges). No backend bounding-box coordinates are required."*
 
 ### Q7: Why use LangGraph instead of traditional LangChain Sequential Chains?
 > **Answer:** *"Sequential chains are strict Directed Acyclic Graphs (DAGs)—they execute step A then step B then stop. Real-world research is cyclic: an agent must formulate a query, review retrieved evidence, evaluate sufficiency, and conditionally loop back to expand the query or query an external source if evidence is insufficient. LangGraph natively supports cyclic state graphs, conditional routing, and state checkpointing."*
@@ -342,7 +340,7 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
 > **Answer:** *"WebSockets are bidirectional, full-duplex, and require protocol upgrading and complex connection management. LLM generation is inherently unidirectional: the client sends a single prompt, and the server streams tokens back. SSE operates over standard HTTP, natively supports automatic reconnection and event IDs, works seamlessly through standard NGINX proxies, and requires significantly less server overhead."*
 
 ### Q14: How do you evaluate the quality of a RAG pipeline quantitatively?
-> **Answer:** *"Through information retrieval and generation metrics: 1) Retrieval: Mean Reciprocal Rank (MRR), Precision@K, and Recall@K against a gold-standard evaluation dataset; 2) Generation: Factual consistency via NLI (Faithfulness), answer relevance, and context utilization. ResearchIQ's retrieval benchmark achieved MRR 1.000 and Precision@1 1.000."*
+> **Answer:** *"Through information retrieval and generation metrics: 1) Retrieval: Mean Reciprocal Rank (MRR), Precision@K, and Recall@K against a gold-standard evaluation dataset; 2) Generation: Factual consistency via claim-level citation verification (Faithfulness), answer relevance, and context utilization. ResearchIQ's retrieval benchmark achieved MRR 1.000 and Precision@1 1.000 (achieved on a controlled synthetic technical retrieval benchmark consisting of 4 queries and 6 chunks)."*
 
 ### Q15: What is a Circuit Breaker pattern, and where is it used in ResearchIQ?
 > **Answer:** *"A circuit breaker detects component failures or performance degradations and automatically redirects execution to a safe fallback path to prevent cascading system failures. In `backend/app/ai/reranker.py`, if the neural Cross-Encoder encounters an unexpected exception or timeout, the circuit breaker immediately catches the fault and falls back to first-stage hybrid scores, ensuring the user still receives an answer."*
@@ -366,7 +364,7 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
 
 ## 4. 5 Challenging System-Design Follow-Up Questions
 
-### Challenge 1: *"How would you scale ResearchIQ from 1,000 documents to 10,000,000 documents while keeping vector search under 50ms?"*
+### Challenge 1: *"How would you scale ResearchIQ from 1,000 documents to 10,000,000 documents while maintaining low-latency vector search?"*
 > **Answer:**
 > *"Scaling to 10M documents (approx. 50M chunks) requires three architectural shifts:*
 > 1. *Distributed Vector Indexing: Transition from embedded ChromaDB to a distributed cluster like Qdrant, Milvus, or Pinecone, partitioning vectors across shards using consistent hashing on `user_id`.*
@@ -387,7 +385,7 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
 ### Challenge 3: *"How would you guarantee zero hallucination in safety-critical domains like medical or legal compliance?"*
 > **Answer:**
 > *"In safety-critical contexts, an LLM cannot be permitted to generate open-ended ungrounded statements:
-> 1. Strict NLI Gating: Require every generated sentence to pass an NLI entailment threshold ($\ge 0.85$). If any sentence fails, the entire response is rejected or quarantined for human review.
+> 1. Strict Verification Gating: Require every generated sentence to pass strict multi-metric verification (semantic similarity, token overlap, and numerical consistency checks) with automated quarantine and human review fallback.
 > 2. Extractive-First Synthesis: Prompt the model to construct answers strictly using verbatim quoted passages with token-level span indices rather than abstractive paraphrasing.
 > 3. Dual-Model Cross-Validation: Pass the generated answer to an independent critic model tasked solely with finding factual discrepancies between the context and the hypothesis."*
 
@@ -416,7 +414,7 @@ This guide is an exhaustive technical companion for interviews targeting **AI En
 |:---|:---|
 | *"I used LangChain because it does everything for you."* | *"I used LangChain's core model interfaces for provider portability, but engineered custom retrieval, reranking, and citation verification algorithms in explicit Python modules for performance, testability, and deterministic control."* |
 | *"Vector search always finds the right answer."* | *"Dense vector search excels at high-level semantic themes, but struggles with exact acronyms, numbers, and proper nouns. That is why I engineered a hybrid retrieval system combining dense cosine similarity with lexical n-gram token overlap."* |
-| *"The LLM never hallucinates because of my prompt."* | *"Prompt engineering reduces hallucinations, but cannot eliminate them. To guarantee factual integrity, I built an automated claim-level Natural Language Inference (NLI) verification engine that mathematically tests every claim against source context."* |
-| *"I couldn't test the system because the OpenRouter API key ran out of credits."* | *"The generative LLM interface returned HTTP 429 on the free tier. In accordance with zero-unauthorized-cost engineering rules, I validated the entire system deterministically using 156 automated test suites, offline local transformer embeddings, and verified OpenAI API compatibility for local models like Ollama."* |
+| *"The LLM never hallucinates because of my prompt."* | *"Prompt engineering reduces hallucinations, but cannot eliminate them. To guarantee factual integrity, I built an automated claim-level citation verification engine combining bi-encoder cosine similarity, lexical token overlap, and numerical consistency heuristics to assess whether generated claims are supported by retrieved evidence."* |
+| *"I couldn't test the system because the OpenRouter API key ran out of credits."* | *"The generative LLM interface returned HTTP 429 on the free tier. In accordance with zero-unauthorized-cost engineering rules, I validated the entire system deterministically using 168 automated backend tests (166 passed, 2 skipped requiring host OCR stack and live OpenRouter credentials respectively) and 12 Playwright browser journeys (validating UI workflows via mocked API route interception), offline local transformer embeddings, and verified OpenAI API compatibility for local models like Ollama."* |
 | *"Docker just makes it easy to run."* | *"Containerization ensures reproducible runtime environments. I built hardened multi-stage Dockerfiles running as an unprivileged user (`appuser`, UID 10001), configured healthchecks, mounted model caches read-only, and used NGINX as an edge reverse proxy."* |
 

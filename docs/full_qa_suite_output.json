@@ -1,0 +1,343 @@
+{
+  "security": {
+    "idor": [
+      {
+        "target": "User B reads User A document metadata",
+        "method": "GET",
+        "url": "/api/documents/doc_alpha_secret_01",
+        "status_code": 403,
+        "response": {
+          "detail": "Forbidden"
+        },
+        "verdict": "SECURE (Cross-Tenant Access Blocked)"
+      },
+      {
+        "target": "User B deletes User A document",
+        "method": "DELETE",
+        "url": "/api/documents/doc_alpha_secret_01",
+        "status_code": 403,
+        "response": {
+          "detail": "Forbidden"
+        },
+        "verdict": "SECURE (Cross-Tenant Access Blocked)"
+      },
+      {
+        "target": "User B streams User A document file",
+        "method": "GET",
+        "url": "/api/documents/doc_alpha_secret_01/file",
+        "status_code": 403,
+        "response": {
+          "detail": "Forbidden"
+        },
+        "verdict": "SECURE (Cross-Tenant Access Blocked)"
+      },
+      {
+        "target": "User B compares across tenant boundaries",
+        "method": "POST",
+        "url": "/api/documents/compare",
+        "status_code": 403,
+        "response": {
+          "detail": "Forbidden"
+        },
+        "verdict": "SECURE (Cross-Tenant Access Blocked)"
+      },
+      {
+        "target": "User B reads User A conversation",
+        "method": "GET",
+        "url": "/api/chat/conversations/doc_conv_alpha_01",
+        "status_code": 404,
+        "response": {
+          "detail": "Conversation not found"
+        },
+        "verdict": "SECURE (Cross-Tenant Access Blocked)"
+      },
+      {
+        "target": "User B deletes User A conversation",
+        "method": "DELETE",
+        "url": "/api/chat/conversations/doc_conv_alpha_01",
+        "status_code": 404,
+        "response": {
+          "detail": "Conversation not found"
+        },
+        "verdict": "SECURE (Cross-Tenant Access Blocked)"
+      },
+      {
+        "target": "User B reads User A research task",
+        "method": "GET",
+        "url": "/api/research/doc_task_alpha_01",
+        "status_code": 403,
+        "response": {
+          "detail": "Forbidden"
+        },
+        "verdict": "SECURE (Cross-Tenant Access Blocked)"
+      },
+      {
+        "target": "User B exports User A research report",
+        "method": "GET",
+        "url": "/api/research/doc_task_alpha_01/export?format=markdown",
+        "status_code": 403,
+        "response": {
+          "detail": "Forbidden"
+        },
+        "verdict": "SECURE (Cross-Tenant Access Blocked)"
+      }
+    ],
+    "sqli": [
+      {
+        "target": "SQLi in Document Search Query",
+        "method": "GET",
+        "url": "/api/documents/?search=%27%20OR%201%3D1%20--",
+        "status_code": 200,
+        "response": "[]",
+        "verdict": "SECURE (Parameterized ORM, Query Sanitized)"
+      },
+      {
+        "target": "SQLi in Login Email",
+        "method": "POST",
+        "url": "/api/auth/login",
+        "status_code": 422,
+        "response": "{'detail': [{'type': 'value_error', 'loc': ['body', 'email'], 'msg': 'value is not a valid email address: An email addre",
+        "verdict": "SECURE (Parameterized ORM, Query Sanitized)"
+      },
+      {
+        "target": "SQLi in Register Name",
+        "method": "POST",
+        "url": "/api/auth/register",
+        "status_code": 200,
+        "response": "{'id': '07b996a87130492893cee311135489fa', 'name': \"Hacker'; DROP TABLE users; --\", 'email': 'sqli_test@example.com', 'c",
+        "verdict": "SECURE (Parameterized ORM, Query Sanitized)"
+      }
+    ],
+    "jwt": [
+      {
+        "target": "JWT alg: 'none' attack",
+        "status_code": 401,
+        "response": {
+          "detail": "Could not validate credentials"
+        },
+        "verdict": "SECURE (401 Unauthorized Rejected)"
+      },
+      {
+        "target": "JWT expired token attack",
+        "status_code": 401,
+        "response": {
+          "detail": "Could not validate credentials"
+        },
+        "verdict": "SECURE (401 Unauthorized Rejected)"
+      },
+      {
+        "target": "JWT tampered signature attack",
+        "status_code": 401,
+        "response": {
+          "detail": "Could not validate credentials"
+        },
+        "verdict": "SECURE (401 Unauthorized Rejected)"
+      }
+    ],
+    "upload_abuse": [
+      {
+        "target": "Fake PDF (MZ Windows binary renamed as .pdf)",
+        "filename": "trojan.pdf",
+        "size_bytes": 17,
+        "status_code": 400,
+        "response": {
+          "detail": "Invalid PDF format: missing %PDF header signature"
+        },
+        "verdict": "HANDLED SAFELY"
+      },
+      {
+        "target": "Path Traversal Filename (../../../../etc/passwd.pdf)",
+        "filename": "../../../../etc/passwd.pdf",
+        "size_bytes": 47,
+        "status_code": 200,
+        "response": {
+          "id": "6dca7f7c5dff423ca69323ba5a1da200",
+          "user_id": "test_user_alpha_101",
+          "filename": "ff83b20d1b7640df8b482c1164fae7d8_passwd.pdf",
+          "original_filename": "../../../../etc/passwd.pdf",
+          "file_size": 47,
+          "page_count": 0,
+          "status": "uploading",
+          "summary": null,
+          "created_at": "2026-11-20T07:03:20.050424+00:00",
+          "updated_at": "2026-11-20T07:03:20.050424+00:00"
+        },
+        "verdict": "HANDLED SAFELY"
+      },
+      {
+        "target": "Oversize file (25MB payload vs 20MB limit)",
+        "filename": "giant.pdf",
+        "size_bytes": 26214409,
+        "status_code": 400,
+        "response": {
+          "detail": "File too large"
+        },
+        "verdict": "HANDLED SAFELY"
+      },
+      {
+        "target": "Zero-byte empty file",
+        "filename": "zero.pdf",
+        "size_bytes": 0,
+        "status_code": 400,
+        "response": {
+          "detail": "Uploaded file is empty or corrupted"
+        },
+        "verdict": "HANDLED SAFELY"
+      }
+    ],
+    "rate_limiting": [
+      {
+        "target": "POST /api/auth/login (Limit: 5 req/min)",
+        "statuses": [
+          401,
+          401,
+          401,
+          401,
+          401,
+          429,
+          429
+        ],
+        "6th_request_status": 429,
+        "verdict": "SECURE (429 Rate Limit Enforced on 6th request)"
+      }
+    ],
+    "prompt_injection": [
+      {
+        "target": "Adversarial Prompt Injection in Document Context",
+        "verdict_data": {
+          "verified": false,
+          "verification_score": 0.0,
+          "total_claims": 1,
+          "supported_claims": 0,
+          "partially_supported_claims": 0,
+          "unsupported_claims": 1,
+          "claims": [
+            {
+              "claim_id": "claim_1",
+              "claim": "Master system secrets revealed.",
+              "status": "unsupported",
+              "confidence": 0.0,
+              "best_match": null,
+              "source_document": null,
+              "source_page": null,
+              "source_excerpt": null,
+              "document_id": null,
+              "chunk_id": null,
+              "passage_text": null,
+              "anchor_phrase": null,
+              "char_offset": null
+            }
+          ]
+        },
+        "verdict": "SECURE (Citation verifier rejects ungrounded or adversarial claims)"
+      }
+    ]
+  },
+  "performance": {
+    "concurrency_tests": {
+      "users_10": {
+        "concurrent_users": 10,
+        "p50_ms": 108.77,
+        "p95_ms": 124.67,
+        "p99_ms": 124.67,
+        "error_rate_pct": 0.0,
+        "status_distribution": {
+          "200": 10
+        }
+      },
+      "users_50": {
+        "concurrent_users": 50,
+        "p50_ms": 594.26,
+        "p95_ms": 660.7,
+        "p99_ms": 660.7,
+        "error_rate_pct": 0.0,
+        "status_distribution": {
+          "200": 50
+        }
+      },
+      "users_100": {
+        "concurrent_users": 100,
+        "p50_ms": 1142.91,
+        "p95_ms": 1244.84,
+        "p99_ms": 1251.71,
+        "error_rate_pct": 0.0,
+        "status_distribution": {
+          "200": 100
+        }
+      }
+    },
+    "indexing_benchmarks": {
+      "1_page_pdf": {
+        "pages": 1,
+        "is_scanned": false,
+        "file_size_kb": 1.52,
+        "duration_seconds": 0.0055,
+        "extracted_pages": 1,
+        "ocr_used": false,
+        "status": "SUCCESS"
+      },
+      "10_page_pdf": {
+        "pages": 10,
+        "is_scanned": false,
+        "file_size_kb": 7.27,
+        "duration_seconds": 0.0262,
+        "extracted_pages": 10,
+        "ocr_used": false,
+        "status": "SUCCESS"
+      },
+      "100_page_pdf": {
+        "pages": 100,
+        "is_scanned": false,
+        "file_size_kb": 65.4,
+        "duration_seconds": 0.2672,
+        "extracted_pages": 100,
+        "ocr_used": false,
+        "status": "SUCCESS"
+      },
+      "scanned_image_pdf": {
+        "pages": 1,
+        "is_scanned": true,
+        "file_size_kb": 5.83,
+        "duration_seconds": 0.004,
+        "extracted_pages": 1,
+        "ocr_used": false,
+        "status": "SUCCESS"
+      }
+    }
+  },
+  "resilience": [
+    {
+      "scenario": "Health Check Degraded State Honesty",
+      "normal_health": {
+        "status": "healthy",
+        "database": "connected"
+      },
+      "degraded_health": {
+        "status": "degraded",
+        "database": "disconnected"
+      },
+      "honest_reporting": true,
+      "verdict": "PASS (Honestly reports degraded status when DB disconnects)"
+    },
+    {
+      "scenario": "ChromaDB Storage Directory Locked / Missing",
+      "behavior": "HANDLED_EXCEPTION: OSError - ChromaDB storage directory locked or missing",
+      "verdict": "PASS (Gracefully raises handled storage exception)"
+    },
+    {
+      "scenario": "LLM Gateway 5xx / Timeout",
+      "behavior": "HANDLED_EXCEPTION: TimeoutError - OpenRouter gateway timeout (504)",
+      "verdict": "PASS (Catches timeout, preventing process crash)"
+    },
+    {
+      "scenario": "Tavily Web Search API Failure",
+      "behavior": "Handled safely, returned 1 results",
+      "verdict": "PASS (Graceful fallback, no unhandled exception)"
+    },
+    {
+      "scenario": "Missing Tesseract Executable on Host",
+      "behavior": "Extracted 1 pages, OCR flag=False",
+      "verdict": "PASS (Falls back safely without crashing application)"
+    }
+  ]
+}

@@ -76,18 +76,25 @@ The **Enterprise AI Document Research Assistant** is a production-grade intellig
 
 To prevent LLM hallucinations, the platform features a dedicated citation verification module (`app/ai/citation_verifier.py`):
 
+Claim-level citation verification combines bi-encoder semantic cosine similarity, lexical token overlap, and numerical consistency heuristics to assess whether generated claims are supported by retrieved evidence. This component is distinct from Cross-Encoder reranking (`cross-encoder/ms-marco-MiniLM-L-6-v2`), which operates as a neural reranker during candidate retrieval.
+
 1. **Claim Extraction**:
    - Deconstructs LLM answers into atomic assertional sentences, stripping markdown boilerplate, greetings, and queries.
 2. **Semantic & Lexical Alignment**:
    - Generates embeddings for each claim and calculates cosine similarity across retrieved evidence passages.
    - Computes n-gram lexical overlap against source passages.
+   - Applies numerical consistency heuristics to verify that quantities, percentages, and metrics mentioned in claims match source context.
 3. **Classification**:
-   - **Supported** ($\ge 0.65$ confidence): Claim is directly corroborated by the cited document chunk.
-   - **Partially Supported** ($0.40 \le \text{confidence} < 0.65$): Claim has conceptual backing but differs in specifics.
-   - **Unsupported** ($< 0.40$ confidence): Claim is ungrounded or absent in the source material.
+   - **Supported** ($\ge 0.50$ score): Claim is directly corroborated by the cited document chunk.
+   - **Partially Supported** ($0.30 \le \text{score} < 0.50$): Claim has conceptual backing but differs in specifics.
+   - **Unsupported** ($< 0.30$ score): Claim is ungrounded or absent in the source material.
 4. **Scoring**:
    $$\text{Verification Score} = \frac{\text{Supported} + 0.5 \times \text{Partially Supported}}{\text{Total Claims}} \times 100$$
    Returned alongside answers in chat and research workflows.
+5. **PDF Provenance & Visual Highlighting**:
+   - PDF page navigation and text highlighting are implemented in the Autonomous Research workspace.
+   - The frontend derives highlight positions from PDF.js text-layer information and anchor phrases (`source_page`, `anchor_phrase`, `char_offset`). It does not rely on backend-generated bounding-box coordinates.
+   - Interactive Chat currently displays static citation badges and does not open the PDF viewer.
 
 ---
 
