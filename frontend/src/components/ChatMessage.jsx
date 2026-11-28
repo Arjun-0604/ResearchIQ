@@ -3,17 +3,76 @@ import ReactMarkdown from 'react-markdown'
 import { Bot, User, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react'
 import { SourceCard } from './SourceCard'
 
-export const ChatMessage = ({ message }) => {
+export const ChatMessage = ({ message, onSelectCitation }) => {
   const isAssistant = message.role === 'assistant'
   const [showClaims, setShowClaims] = useState(false)
   const verification = message.verification
 
+  const matchSourceIndex = (docName, pageNum) => {
+    if (!message.sources || !Array.isArray(message.sources) || message.sources.length === 0) {
+      return -1
+    }
+    const cleanDoc = (docName || '').replace(/^Doc:\s*/i, '').trim().toLowerCase()
+    const targetPage = parseInt(pageNum, 10)
+
+    // Tier 1: Case-insensitive exact filename match and matching page
+    const exactMatches = []
+    message.sources.forEach((src, idx) => {
+      const srcDoc = (src.document || src.source_name || '').trim().toLowerCase()
+      const srcPage = Number(src.page) === 0 ? 1 : Number(src.page)
+      if (srcDoc === cleanDoc && srcPage === targetPage && src.document_id) {
+        exactMatches.push(idx)
+      }
+    })
+    if (exactMatches.length === 1) return exactMatches[0]
+
+    // Tier 2: Substring match only if exactly one source matches unambiguously
+    const subMatches = []
+    message.sources.forEach((src, idx) => {
+      const srcDoc = (src.document || src.source_name || '').trim().toLowerCase()
+      const srcPage = Number(src.page) === 0 ? 1 : Number(src.page)
+      if (srcPage === targetPage && src.document_id) {
+        if (srcDoc.includes(cleanDoc) || cleanDoc.includes(srcDoc)) {
+          subMatches.push(idx)
+        }
+      }
+    })
+    if (subMatches.length === 1) return subMatches[0]
+
+    // Fallback: Ambiguous or no match found
+    return -1
+  }
+
   const cleanMarkdownContent = (text) => {
     if (!text) return ''
-    return text
+    let cleaned = text
       .replace(/\\<br\s*\/?>/gi, '\n\n')
       .replace(/<br\s*\/?>/gi, '\n\n')
       .replace(/\\\*/g, '*')
+
+    // Parse inline citations outside of code blocks: [Doc: name, Page: X] or [name — Page X]
+    if (isAssistant && message.sources && message.sources.length > 0) {
+      const codeFenceSplit = cleaned.split(/(```[\s\S]*?```)/g)
+      cleaned = codeFenceSplit
+        .map((segment) => {
+          if (segment.startsWith('```')) {
+            return segment
+          }
+          return segment.replace(
+            /\[(?:Doc:\s*)?([^,\]\n]+?)(?:,\s*|\s*[-—–]\s*)(?:Page\s*:?|p\.)\s*(\d+)\]/gi,
+            (match, docName, pageNum) => {
+              const matchedIdx = matchSourceIndex(docName, pageNum)
+              if (matchedIdx >= 0) {
+                return `[${match}](#citation-source-${matchedIdx})`
+              }
+              return match
+            }
+          )
+        })
+        .join('')
+    }
+
+    return cleaned
   }
 
   return (
@@ -52,6 +111,45 @@ export const ChatMessage = ({ message }) => {
                 ) : (
                   <code className="block p-3 rounded-xl bg-slate-900 text-slate-100 font-mono text-xs overflow-x-auto my-2" {...props} />
                 ),
+              a: ({ node, href, children, ...props }) => {
+                if (href && href.startsWith('#citation-source-')) {
+                  const idx = parseInt(href.replace('#citation-source-', ''), 10)
+                  const src = message.sources && message.sources[idx]
+                  if (src && src.document_id && typeof onSelectCitation === 'function') {
+                    return (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          onSelectCitation({
+                            documentId: src.document_id,
+                            documentTitle: src.document || src.source_name || 'Document',
+                            page: Number(src.page) === 0 ? 1 : (Number(src.page) || 1),
+                            passageText: src.passage_text || src.content || '',
+                            anchorPhrase: src.anchor_phrase || '',
+                            status: 'supported',
+                            confidence: src.relevance_score !== undefined ? src.relevance_score : 100,
+                          })
+                        }}
+                        title={`Open ${src.document || 'Document'} (Page ${Number(src.page) === 0 ? 1 : (Number(src.page) || 1)}) in PDF viewer`}
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 mx-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 font-medium text-xs border border-blue-200 transition-colors cursor-pointer align-baseline focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      >
+                        <span>{children}</span>
+                      </button>
+                    )
+                  }
+                  return (
+                    <span className="inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded bg-slate-100 text-slate-600 text-xs border border-slate-200">
+                      {children}
+                    </span>
+                  )
+                }
+                return (
+                  <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline" {...props}>
+                    {children}
+                  </a>
+                )
+              },
             }}
           >
             {cleanMarkdownContent(message.content)}
@@ -94,10 +192,33 @@ export const ChatMessage = ({ message }) => {
                     )}
                     <div className="flex-1">
                       <p className="text-slate-800 leading-snug">"{claimObj.claim}"</p>
-                      <p className="text-[10px] text-slate-500 mt-0.5">
-                        <span className="font-semibold uppercase text-slate-600">{claimObj.status}</span> ({Math.round(claimObj.confidence * 100)}% match)
-                        {claimObj.source_document && ` • ${claimObj.source_document} (p. ${Number(claimObj.source_page) === 0 ? 1 : claimObj.source_page})`}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2 mt-1">
+                        <span className="text-[10px] text-slate-500">
+                          <span className="font-semibold uppercase text-slate-600">{claimObj.status}</span> ({Math.round(claimObj.confidence <= 1 ? claimObj.confidence * 100 : claimObj.confidence)}% match)
+                          {claimObj.source_document && ` • ${claimObj.source_document} (p. ${Number(claimObj.source_page) === 0 ? 1 : claimObj.source_page})`}
+                        </span>
+                        {claimObj.document_id && typeof onSelectCitation === 'function' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSelectCitation({
+                                documentId: claimObj.document_id,
+                                documentTitle: claimObj.source_document || 'Document',
+                                page: Number(claimObj.source_page) === 0 ? 1 : (Number(claimObj.source_page) || 1),
+                                passageText: claimObj.passage_text || claimObj.source_excerpt || '',
+                                anchorPhrase: claimObj.anchor_phrase || '',
+                                claim: claimObj.claim || '',
+                                status: claimObj.status || 'supported',
+                                confidence: claimObj.confidence !== undefined ? claimObj.confidence : 100,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer focus:outline-none"
+                            title={`Open ${claimObj.source_document || 'document'} at page ${Number(claimObj.source_page) === 0 ? 1 : claimObj.source_page}`}
+                          >
+                            <span>Open in PDF</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -113,7 +234,21 @@ export const ChatMessage = ({ message }) => {
             </p>
             <div className="flex flex-wrap gap-2">
               {message.sources.map((src, idx) => (
-                <SourceCard key={idx} source={src} />
+                <SourceCard
+                  key={idx}
+                  source={src}
+                  onSelect={() =>
+                    onSelectCitation?.({
+                      documentId: src.document_id,
+                      documentTitle: src.document || src.source_name || 'Document',
+                      page: Number(src.page) === 0 ? 1 : (Number(src.page) || 1),
+                      passageText: src.passage_text || src.content || '',
+                      anchorPhrase: src.anchor_phrase || '',
+                      status: 'supported',
+                      confidence: src.relevance_score !== undefined ? src.relevance_score : 100,
+                    })
+                  }
+                />
               ))}
             </div>
           </div>

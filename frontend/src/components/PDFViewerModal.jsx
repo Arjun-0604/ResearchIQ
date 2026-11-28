@@ -372,7 +372,7 @@ export const PDFViewerModal = ({
       aria-modal="true"
       aria-labelledby="pdf-viewer-title"
       tabIndex={-1}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/80 backdrop-blur-sm animate-in fade-in duration-200 outline-none"
+      className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-6 bg-slate-900/80 backdrop-blur-sm animate-in fade-in duration-200 outline-none"
     >
       <div className="relative w-full max-w-7xl h-[94vh] bg-slate-900 rounded-3xl border border-slate-800 shadow-2xl flex flex-col overflow-hidden">
         {/* Top Control Bar */}

@@ -123,8 +123,10 @@ flowchart TD
 Pure semantic embeddings can struggle with exact alphanumeric strings (e.g., patent numbers, financial metrics). ResearchIQ implements a calibrated hybrid scoring function:
 $$\text{Score}(q, d) = 0.70 \cdot \text{CosineSimilarity}(\vec{e}_q, \vec{e}_d) + 0.30 \cdot \text{LexicalOverlap}(q, d)$$
 - **Dense Component:** 384-dimensional dense vectors generated via `all-MiniLM-L6-v2` in ChromaDB with Euclidean-to-cosine distance calibration: $\text{Relevance} = 1.0 - \frac{d^2}{4.0}$.
-- **Lexical Component:** Token n-gram overlap scoring exact technical keywords and abbreviations.
+- **Lexical Component:** Token-set keyword overlap (`_compute_lexical_overlap`) scoring exact technical keywords and alphanumeric codes.
 - **Deduplication:** Candidate passages sharing high lexical overlap from the same document page are merged to eliminate redundant context windows.
+- **Candidate Pool Retrieval:** Retrieves `fetch_k = min(max(k * multiplier, min_pool), max_pool)` before reranking.
+- **Algorithm Transparency:** ResearchIQ Version 1 strictly uses dense-lexical weighted score combination and neural reranking; it does not implement Okapi BM25 inverted indices or Reciprocal Rank Fusion (RRF).
 
 ### 2. Cross-Encoder Neural Reranking
 Top candidate chunks retrieved from the hybrid stage pass through a cross-encoder model (`cross-encoder/ms-marco-MiniLM-L-6-v2`). Unlike bi-encoders that encode queries and documents independently, the cross-encoder computes cross-attention across all tokens simultaneously:
@@ -151,7 +153,7 @@ flowchart LR
 ### 4. Claim-Level Citation Verification & Visual Provenance
 1. **Atomic Claim Splitting:** Synthesized answers are decomposed into atomic testable claims using regex sentence tokenization.
 2. **Alignment & Veracity Scoring:** Claim-level citation verification combines bi-encoder semantic cosine similarity, lexical token overlap, and numerical consistency heuristics to assess whether generated claims are supported by retrieved evidence (distinct from Cross-Encoder retrieval reranking).
-3. **Veracity Classification:** Claims with score $\ge 0.50$ are marked `supported`; claims with intermediate score ($0.30 \le \text{score} < 0.50$) are marked `partially supported`; ungrounded claims ($< 0.30$) are marked `unsupported`.
+3. **Veracity Classification & Grounding Score:** Claims with score $\ge 0.50$ are marked `supported` ($1.0$ weight); claims with intermediate score ($0.30 \le \text{score} < 0.50$) are marked `partially supported` ($0.5$ weight); ungrounded claims ($< 0.30$) are marked `unsupported` ($0.0$ weight). Unverified claims are excluded from the denominator; when no evaluated claims exist, the score is `None`. The Grounding Score is an evidence corroboration metric measuring passage corroboration, not a statistical probability of truth.
 4. **Visual PDF Viewer (Research Workspace):** In the Autonomous Research workspace, clicking a citation trigger opens the target PDF in a dual-pane modal, jumps directly to the cited page, and renders active highlights derived from the PDF.js text layer (interactive chat displays static citation badges).
 
 ### 5. Defensive Prompt-Injection Isolation
@@ -265,9 +267,23 @@ ResearchIQ is fully containerized using Docker Compose. The configuration uses m
 - Locally cached Hugging Face models at `~/.cache/huggingface` (for 100% offline embedding operation)
 
 ### 1. Environment Configuration
-Create a `.env` file in `backend/.env` (or copy `.env.example`):
+Create a `.env` file in `backend/.env` (or copy `.env.example`).
+
+> **Security Requirement:** You must generate your own cryptographically random JWT secret before starting the backend or building containers. Never use fallback strings or placeholder values in development or production.
+
+Generate a secure 256-bit (64-character hex) key using Python's `secrets` module:
 ```bash
-JWT_SECRET=your_generated_secure_jwt_secret_hex_key
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+Or in a Python session:
+```python
+import secrets
+print(secrets.token_hex(32))
+```
+
+Place your generated secret key and LLM configuration directly into your local `backend/.env` file:
+```dotenv
+JWT_SECRET=<paste_your_generated_64_char_hex_secret_here>
 LLM_API_KEY=your_openrouter_or_openai_api_key
 LLM_MODEL=meta-llama/llama-3.3-70b-instruct:free
 LLM_BASE_URL=https://openrouter.ai/api/v1

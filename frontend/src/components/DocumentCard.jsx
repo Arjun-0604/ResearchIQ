@@ -67,6 +67,7 @@ export const DocumentCard = ({ document, onDelete, onClick, selected, onSelect }
                 type="checkbox"
                 checked={selected || false}
                 aria-label={`Select document ${document.original_filename}`}
+                onClick={(e) => e.stopPropagation()}
                 onChange={(e) => {
                   e.stopPropagation()
                   onSelect(document.id)

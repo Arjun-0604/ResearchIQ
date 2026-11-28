@@ -41,13 +41,14 @@ class LLMTimeoutError(LLMError):
         super().__init__(message, status_code=504, error_code="timeout")
 
 
-def handle_llm_exception(exc: Exception, action_name: str = "operation") -> LLMError:
+def handle_llm_exception(exc: Exception, action_name: str = "operation", model: Optional[str] = None) -> LLMError:
     """
     Safely inspects and maps upstream LLM exceptions to user-friendly LLMErrors.
     Never leaks API keys or internal trace secrets.
     """
     exc_str = str(exc)
     exc_name = exc.__class__.__name__
+    target_model = model or settings.LLM_MODEL
 
     logger.warning("LLM exception during %s (%s): %s", action_name, exc_name, exc_str[:200])
 
@@ -66,7 +67,7 @@ def handle_llm_exception(exc: Exception, action_name: str = "operation") -> LLME
     # 404 Model Not Found
     if "NotFoundError" in exc_name or "404" in exc_str or ("model" in exc_str.lower() and "not found" in exc_str.lower()):
         return LLMModelNotFoundError(
-            f"Configured LLM model '{settings.LLM_MODEL}' was not found or is unavailable on OpenRouter."
+            f"Configured LLM model '{target_model}' was not found or is unavailable on OpenRouter."
         )
 
     # Timeout
@@ -90,19 +91,23 @@ def handle_llm_exception(exc: Exception, action_name: str = "operation") -> LLME
 
 
 def get_llm(
-    temperature: float = 0.3,
+    model: Optional[str] = None,
+    temperature: Optional[float] = None,
     streaming: bool = False,
     timeout: float = 60.0,
-    max_retries: int = 2
+    max_retries: int = 2,
 ) -> ChatOpenAI:
     """
     Instantiates and returns a ChatOpenAI client pointing to OpenRouter.
     """
+    resolved_model = model or settings.LLM_MODEL
+    resolved_temperature = 0.3 if temperature is None else float(temperature)
+
     return ChatOpenAI(
         api_key=settings.LLM_API_KEY,
         base_url=settings.LLM_BASE_URL,
-        model=settings.LLM_MODEL,
-        temperature=temperature,
+        model=resolved_model,
+        temperature=resolved_temperature,
         streaming=streaming,
         timeout=timeout,
         max_retries=max_retries,

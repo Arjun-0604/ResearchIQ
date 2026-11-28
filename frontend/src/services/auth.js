@@ -29,4 +29,12 @@ export const authService = {
     const res = await api.delete('/api/auth/account')
     return res.data
   },
+  getSettings: async () => {
+    const res = await api.get('/api/auth/settings')
+    return res.data
+  },
+  updateSettings: async (data) => {
+    const res = await api.put('/api/auth/settings', data)
+    return res.data
+  },
 }

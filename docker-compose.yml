@@ -22,7 +22,7 @@ services:
       - backend_data:/app/data
       - backend_chroma:/app/chroma_db
       - backend_uploads:/app/uploads
-      - "${USERPROFILE}/.cache/huggingface:/home/appuser/.cache/huggingface:ro"
+      - "${HF_CACHE_DIR:-${USERPROFILE:-${HOME:?Error: Set USERPROFILE, HOME, or HF_CACHE_DIR in .env}}/.cache/huggingface}:/home/appuser/.cache/huggingface:ro"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 15s

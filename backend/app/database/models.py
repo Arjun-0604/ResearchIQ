@@ -13,6 +13,7 @@ from sqlalchemy import (
     JSON,
     TypeDecorator,
     Index,
+    Float,
 )
 from sqlalchemy.orm import DeclarativeBase, relationship, Mapped, mapped_column
 
@@ -59,6 +60,7 @@ class User(Base):
     documents = relationship("Document", back_populates="user", cascade="all, delete-orphan", passive_deletes=True)
     conversations = relationship("Conversation", back_populates="user", cascade="all, delete-orphan", passive_deletes=True)
     research_tasks = relationship("ResearchTask", back_populates="user", cascade="all, delete-orphan", passive_deletes=True)
+    settings = relationship("UserSettings", back_populates="user", uselist=False, cascade="all, delete-orphan", passive_deletes=True)
 
     def to_dict(self) -> dict:
         return {
@@ -174,6 +176,8 @@ class ResearchTask(Base):
     user_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
     question: Mapped[str] = mapped_column(Text, nullable=False)
     mode: Mapped[str] = mapped_column(String(50), default="deep", nullable=False)
+    model: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    temperature: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(String(50), default="pending", index=True, nullable=False)
     step_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     current_step: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
@@ -204,6 +208,8 @@ class ResearchTask(Base):
             "user_id": str(self.user_id),
             "question": self.question,
             "mode": self.mode,
+            "model": self.model,
+            "temperature": float(self.temperature) if self.temperature is not None else None,
             "status": self.status,
             "step_index": self.step_index,
             "current_step": self.current_step,
@@ -258,4 +264,50 @@ class UsageTelemetry(Base):
             "estimated_cost_usd": self.estimated_cost_usd,
             "usage_source": self.usage_source,
             "created_at": self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class UserSettings(Base):
+    __tablename__ = "user_settings"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: uuid4().hex)
+    user_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+    default_model: Mapped[str] = mapped_column(
+        String(100),
+        default="openai/gpt-4o-mini",
+        nullable=False,
+    )
+    default_temperature: Mapped[float] = mapped_column(
+        Float,
+        default=0.2,
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime,
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    user = relationship("User", back_populates="settings")
+
+    def to_dict(self) -> dict:
+        return {
+            "id": str(self.id),
+            "user_id": str(self.user_id),
+            "default_model": self.default_model,
+            "default_temperature": float(self.default_temperature),
+            "created_at": self.created_at if self.created_at else None,
+            "updated_at": self.updated_at if self.updated_at else None,
         }

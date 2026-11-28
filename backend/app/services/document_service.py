@@ -2,6 +2,7 @@ import os
 import re
 import asyncio
 import logging
+from pathlib import Path
 from uuid import uuid4
 from datetime import datetime, timezone
 from fastapi import UploadFile, HTTPException, status, Response
@@ -19,6 +20,52 @@ from app.ai import retriever
 from app.utils.validation import validate_id, validate_object_id
 
 logger = logging.getLogger(__name__)
+
+
+def get_verified_document_path(filename: str) -> Path | None:
+    """
+    Safely locates a stored document on disk with strict containment validation
+    and backward-compatible lookup in verified legacy directories.
+    Enforces:
+      - os.path.basename stripping to eliminate traversal components
+      - Symlink and relative path resolution via Path.resolve()
+      - Strict directory containment check (relative_to)
+      - Returns absolute Path if regular file exists, else None.
+    """
+    if not filename:
+        return None
+
+    safe_basename = os.path.basename(filename.replace("\\", "/"))
+    if not safe_basename or safe_basename in (".", ".."):
+        return None
+
+    canonical_dir = Path(settings.UPLOAD_DIRECTORY).resolve()
+
+    # Candidate locations in priority order:
+    candidate_dirs = [canonical_dir]
+    backend_dir = getattr(settings, "BACKEND_DIR", Path(__file__).resolve().parent.parent.parent)
+    repo_root = backend_dir.parent
+    repo_uploads = (repo_root / "uploads").resolve()
+    if repo_uploads != canonical_dir:
+        candidate_dirs.append(repo_uploads)
+    parent_workspace = repo_root.parent
+    parent_uploads = (parent_workspace / "uploads").resolve()
+    if parent_uploads != canonical_dir and parent_uploads != repo_uploads:
+        candidate_dirs.append(parent_uploads)
+
+    for search_dir in candidate_dirs:
+        if not search_dir.is_dir():
+            continue
+        candidate_path = (search_dir / safe_basename).resolve()
+        try:
+            # Containment check: candidate must be strictly within search_dir
+            candidate_path.relative_to(search_dir)
+            if candidate_path.is_file():
+                return candidate_path
+        except (ValueError, RuntimeError):
+            continue
+
+    return None
 
 
 def _extract_text_with_ocr_fallback(file_path: str) -> tuple[list[LCDocument], bool]:
@@ -78,8 +125,9 @@ async def upload_document(file: UploadFile, user: dict) -> dict:
         raise HTTPException(status_code=400, detail="File too large")
 
     unique_filename = f"{uuid4().hex}_{clean_filename}"
-    os.makedirs(settings.UPLOAD_DIRECTORY, exist_ok=True)
-    file_path = os.path.join(settings.UPLOAD_DIRECTORY, unique_filename)
+    canonical_upload_dir = Path(settings.UPLOAD_DIRECTORY).resolve()
+    canonical_upload_dir.mkdir(parents=True, exist_ok=True)
+    file_path = str((canonical_upload_dir / unique_filename).resolve())
 
     with open(file_path, "wb") as f:
         f.write(content)
@@ -224,12 +272,18 @@ async def delete_document(document_id: str, user_id: str):
         if str(doc.user_id) != str(user_id):
             raise HTTPException(status_code=403, detail="Forbidden")
 
-        file_path = os.path.join(settings.UPLOAD_DIRECTORY, doc.filename)
-        if os.path.exists(file_path):
-            try:
-                os.remove(file_path)
-            except OSError:
-                pass
+        if doc.filename:
+            file_path_obj = get_verified_document_path(doc.filename)
+            if file_path_obj and file_path_obj.is_file():
+                try:
+                    os.remove(str(file_path_obj))
+                    logger.info(f"Successfully deleted document file: {file_path_obj}")
+                except OSError as e:
+                    logger.error(f"Failed to delete document file {file_path_obj}: {e}")
+            else:
+                logger.warning(
+                    f"File for document {doc_id_str} ({doc.filename}) not verified or missing on disk during deletion"
+                )
 
         retriever.delete_document_vectors(user_id, doc_id_str)
         await session.delete(doc)
@@ -369,14 +423,11 @@ async def stream_document_file(document_id: str, user_id: str, range_header: str
     if not filename:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document file not found on server")
 
-    upload_dir = os.path.abspath(settings.UPLOAD_DIRECTORY)
-    safe_basename = os.path.basename(filename)
-    file_path = os.path.abspath(os.path.join(upload_dir, safe_basename))
-
-    # Path traversal protection: file must be strictly inside upload directory
-    if os.path.commonpath([upload_dir, file_path]) != upload_dir or not os.path.isfile(file_path):
+    file_path_obj = get_verified_document_path(filename)
+    if file_path_obj is None or not file_path_obj.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document file not found on server")
 
+    file_path = str(file_path_obj)
     total_size = os.path.getsize(file_path)
     safe_disp_filename = re.sub(r'["\r\n]', '', original_filename or "document.pdf") or "document.pdf"
 

@@ -1,8 +1,16 @@
 from fastapi import APIRouter, Depends
-from app.schemas.auth import RegisterRequest, LoginRequest, ChangePasswordRequest, UpdateProfileRequest
+from app.schemas.auth import (
+    RegisterRequest,
+    LoginRequest,
+    ChangePasswordRequest,
+    UpdateProfileRequest,
+    UserSettingsResponse,
+    UserSettingsUpdateRequest,
+)
 from app.services.auth_service import (
     register_user, login_user, get_profile,
-    update_profile, change_password, delete_account
+    update_profile, change_password, delete_account,
+    get_or_create_user_settings, update_user_settings
 )
 from app.utils.dependencies import get_current_user
 
@@ -35,3 +43,13 @@ async def change_user_password(data: ChangePasswordRequest, user: dict = Depends
 @router.delete("/account")
 async def delete_user_account(user: dict = Depends(get_current_user)):
     return await delete_account(user)
+
+@router.get("/settings", response_model=UserSettingsResponse)
+async def get_settings(user: dict = Depends(get_current_user)):
+    user_id = str(user.get("id") or user.get("_id"))
+    return await get_or_create_user_settings(user_id)
+
+@router.put("/settings", response_model=UserSettingsResponse)
+async def update_settings(data: UserSettingsUpdateRequest, user: dict = Depends(get_current_user)):
+    user_id = str(user.get("id") or user.get("_id"))
+    return await update_user_settings(user_id, data)

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import {
   MessageSquare,
   Plus,
@@ -25,6 +25,12 @@ import { EmptyState } from '../components/EmptyState'
 import { ConfirmModal } from '../components/ConfirmModal'
 import { useToast } from '../components/Toast'
 
+const PDFViewerModal = lazy(() =>
+  import('../components/PDFViewerModal').then((m) => ({
+    default: m.PDFViewerModal,
+  }))
+)
+
 export const Chat = () => {
   const toast = useToast()
 
@@ -46,6 +52,50 @@ export const Chat = () => {
   // Deletion modal state
   const [deleteConvTarget, setDeleteConvTarget] = useState(null)
   const [deletingConv, setDeletingConv] = useState(false)
+
+  // PDF Viewer deep-linking state
+  const [viewerState, setViewerState] = useState({
+    isOpen: false,
+    documentId: null,
+    documentTitle: '',
+    initialPage: 1,
+    passageText: '',
+    anchorPhrase: '',
+    claim: '',
+    status: 'supported',
+    confidence: 100,
+  })
+
+  const handleOpenPDFViewer = (citation) => {
+    if (!citation || !citation.documentId) {
+      toast.error('Document reference is not available.')
+      return
+    }
+
+    const rawPage = Number(citation.page)
+    const validPage = !isNaN(rawPage) && rawPage > 0 ? rawPage : 1
+
+    const rawConf = citation.confidence
+    const validConf = typeof rawConf === 'number'
+      ? (rawConf <= 1 && rawConf > 0 ? Math.round(rawConf * 100) : rawConf)
+      : 100
+
+    setViewerState({
+      isOpen: true,
+      documentId: citation.documentId,
+      documentTitle: citation.documentTitle || 'Document',
+      initialPage: validPage,
+      passageText: citation.passageText || '',
+      anchorPhrase: citation.anchorPhrase || '',
+      claim: citation.claim || '',
+      status: citation.status || 'supported',
+      confidence: validConf,
+    })
+  }
+
+  const handleClosePDFViewer = () => {
+    setViewerState((prev) => ({ ...prev, isOpen: false }))
+  }
 
   const messagesEndRef = useRef(null)
   const recognitionRef = useRef(null)
@@ -537,7 +587,7 @@ export const Chat = () => {
           ) : (
             <div className="space-y-4 max-w-4xl mx-auto">
               {messages.map((msg, idx) => (
-                <ChatMessage key={idx} message={msg} />
+                <ChatMessage key={idx} message={msg} onSelectCitation={handleOpenPDFViewer} />
               ))}
               {sending && (
                 <div className="flex gap-3 items-center text-xs text-slate-400 animate-pulse my-4">
@@ -615,6 +665,24 @@ export const Chat = () => {
         onConfirm={confirmDeleteConversation}
         onCancel={() => !deletingConv && setDeleteConvTarget(null)}
       />
+
+      {/* Embedded PDF Viewer & Visual Provenance Modal (Lazily Loaded) */}
+      <Suspense fallback={null}>
+        {viewerState.isOpen && (
+          <PDFViewerModal
+            isOpen={viewerState.isOpen}
+            onClose={handleClosePDFViewer}
+            documentId={viewerState.documentId}
+            documentTitle={viewerState.documentTitle}
+            initialPage={viewerState.initialPage}
+            passageText={viewerState.passageText}
+            anchorPhrase={viewerState.anchorPhrase}
+            claim={viewerState.claim}
+            status={viewerState.status}
+            confidence={viewerState.confidence}
+          />
+        )}
+      </Suspense>
     </div>
   )
 }

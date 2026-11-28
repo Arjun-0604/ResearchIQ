@@ -1,14 +1,18 @@
 from pathlib import Path
 from typing import List, Union, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import model_validator
+from sqlalchemy.engine import make_url
 
-_env_path = Path(__file__).resolve().parent.parent.parent / ".env"
+_backend_dir = Path(__file__).resolve().parent.parent.parent
+_env_path = _backend_dir / ".env"
 
 class Settings(BaseSettings):
+    BACKEND_DIR: Path = _backend_dir
     DATA_DIRECTORY: str = "./data"
     DATABASE_URL: str = "sqlite+aiosqlite:///./data/researchiq.db"
     DATABASE_NAME: str = "research_agent"
-    JWT_SECRET: str = "change_this_secret"
+    JWT_SECRET: str = ""
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRATION_HOURS: int = 24
     LLM_API_KEY: str = ""
@@ -62,6 +66,98 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
         # Already a list – ensure all elements are strings and non‑empty
         return [str(o).strip() for o in self.CORS_ORIGINS if str(o).strip()]
+
+    def resolve_storage_path(self, target: Union[str, Path]) -> Path:
+        """
+        Resolves a filesystem target against canonical BACKEND_DIR if relative.
+        If target is already absolute, returns target.resolve().
+        """
+        p = Path(target)
+        if p.is_absolute():
+            return p.resolve()
+        return (self.BACKEND_DIR / p).resolve()
+
+    @model_validator(mode="after")
+    def _normalize_storage_paths(self) -> "Settings":
+        """
+        Ensures persistent storage locations are deterministically resolved to
+        canonical absolute paths rooted at BACKEND_DIR, independent of process CWD.
+        Preserves explicitly supplied absolute paths (e.g. Docker container paths).
+        """
+        # 1. Resolve DATA_DIRECTORY
+        self.DATA_DIRECTORY = str(self.resolve_storage_path(self.DATA_DIRECTORY))
+
+        # 2. Resolve UPLOAD_DIRECTORY
+        self.UPLOAD_DIRECTORY = str(self.resolve_storage_path(self.UPLOAD_DIRECTORY))
+
+        # 3. Resolve CHROMA_PERSIST_DIRECTORY
+        self.CHROMA_PERSIST_DIRECTORY = str(self.resolve_storage_path(self.CHROMA_PERSIST_DIRECTORY))
+
+        # 4. Resolve DATABASE_URL if relative SQLite URL
+        if self.DATABASE_URL and ":memory:" not in self.DATABASE_URL:
+            prefix = "sqlite+aiosqlite:///"
+            if self.DATABASE_URL.startswith(prefix):
+                parsed = make_url(self.DATABASE_URL)
+                if parsed.database and parsed.database != ":memory:":
+                    db_p = Path(parsed.database)
+                    if not db_p.is_absolute():
+                        abs_db = (self.BACKEND_DIR / db_p).resolve()
+                        self.DATABASE_URL = f"sqlite+aiosqlite:///{abs_db.as_posix()}"
+        return self
+
+    @model_validator(mode="after")
+    def _validate_jwt_secret(self) -> "Settings":
+        """
+        Hardens JWT_SECRET enforcement unconditionally across all environments.
+        Rejects missing, empty, whitespace-only, short (<32 chars), and known
+        example / documentation placeholder strings.
+        """
+        raw_secret = self.JWT_SECRET
+        secret = (raw_secret or "").strip()
+
+        if not secret:
+            raise ValueError(
+                "CRITICAL SECURITY CONFIGURATION ERROR: JWT_SECRET is missing or empty. "
+                "Configure a secure 256-bit key in your environment or .env file."
+            )
+
+        disallowed_placeholders = {
+            "change_this_secret",
+            "change_this_secret_key",
+            "your_32_byte_random_hex_jwt_secret_key_here",
+            "your_64_character_hex_secret_key_here",
+            "your_generated_secure_jwt_secret_hex_key",
+            "your_secret_key",
+            "your-secret-key",
+            "your-jwt-secret",
+            "your_jwt_secret",
+            "your_secret_key_here",
+            "changeme",
+            "secret",
+            "change_me",
+            "replace_with_your_secret",
+            "replace_this_secret",
+            "your_api_key_here",
+            "your-secret-key-here",
+            "your_jwt_secret_here",
+            "change_me_to_a_secure_random_key",
+            "change_this_to_a_secure_random_key",
+        }
+
+        if secret.lower() in disallowed_placeholders:
+            raise ValueError(
+                "CRITICAL SECURITY CONFIGURATION ERROR: JWT_SECRET matches a known insecure default or documentation placeholder. "
+                "Generate a cryptographically secure key using: python -c \"import secrets; print(secrets.token_hex(32))\""
+            )
+
+        if len(secret) < 32:
+            raise ValueError(
+                f"CRITICAL SECURITY CONFIGURATION ERROR: JWT_SECRET is too short ({len(secret)} characters). "
+                "It must be at least 32 characters (256 bits) for HMAC-SHA256 security."
+            )
+
+        self.JWT_SECRET = secret
+        return self
 
     model_config = SettingsConfigDict(
         env_file=(str(_env_path), ".env"),

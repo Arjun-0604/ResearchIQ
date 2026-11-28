@@ -5,6 +5,7 @@ from starlette.responses import StreamingResponse, Response
 from app.utils.dependencies import get_current_user
 from app.schemas.research import ResearchRequest
 from app.services import research_service
+from app.services.auth_service import get_user_llm_preferences
 from app.services.export_service import (
     export_research_to_pdf,
     export_research_to_docx,
@@ -18,11 +19,14 @@ router = APIRouter(prefix="/api/research", tags=["research"])
 @router.post("/")
 async def start_research(request: ResearchRequest, user: dict = Depends(get_current_user)):
     user_id = str(user.get("id") or user.get("_id"))
+    user_prefs = await get_user_llm_preferences(user_id)
     return await research_service.start_research(
-        user_id,
-        request.question,
-        request.document_ids,
-        request.mode
+        user_id=user_id,
+        question=request.question,
+        document_ids=request.document_ids,
+        mode=request.mode,
+        model=user_prefs["model"],
+        temperature=user_prefs["temperature"],
     )
 
 

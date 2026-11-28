@@ -305,3 +305,204 @@ def verify_answer_citations(
         "claims": claim_results
     }
 
+
+def verify_comparison_claims(
+    claims: list[str] | list[dict[str, Any]],
+    evidence_items: list[dict[str, Any]],
+    compared_doc_ids: list[str] | None = None
+) -> list[dict[str, Any]]:
+    """
+    Multi-document citation verification and evidence provenance engine.
+    Verifies comparative statements and analytical findings against the compiled
+    multi-document evidence pool, enforcing strict document/tenant isolation boundaries,
+    independent numerical checking, anchor phrase extraction, and multi-source attribution.
+    """
+    if not claims:
+        return []
+
+    # 1. Normalize claim inputs
+    raw_claims: list[str] = []
+    for c in claims:
+        if isinstance(c, str):
+            c_str = c.strip()
+            if c_str:
+                raw_claims.append(c_str)
+        elif isinstance(c, dict):
+            t = c.get("text") or c.get("claim") or ""
+            if isinstance(t, str) and t.strip():
+                raw_claims.append(t.strip())
+
+    if not raw_claims:
+        return []
+
+    # 2. Enforce strict document isolation: only evaluate evidence from allowed comparison document IDs
+    allowed_ids = set(str(d) for d in compared_doc_ids) if compared_doc_ids else None
+    valid_evidence = []
+    for ev in (evidence_items or []):
+        if not isinstance(ev, dict):
+            continue
+        doc_id = str(ev.get("document_id") or "")
+        content = str(ev.get("content") or "").strip()
+        if not content:
+            continue
+        if allowed_ids is not None and doc_id not in allowed_ids:
+            continue
+        valid_evidence.append(ev)
+
+    # 3. Strip bracketed citations from claim text for objective semantic scoring
+    eval_claims = [re.sub(r"\[(?:Doc|Page|http)[^\]]*\]", "", c).strip() or c for c in raw_claims]
+
+    # Handle case with zero valid evidence
+    if not valid_evidence:
+        verified_empty = []
+        for c_text in raw_claims:
+            nums = _extract_numbers(c_text)
+            verified_empty.append({
+                "text": c_text,
+                "verification_status": "unsupported",
+                "claim_type": "reported_result" if nums else "comparative_analysis",
+                "numerical_status": "unverified" if nums else "not_applicable",
+                "citations": [],
+                "explanation": "No indexed evidence available for verification."
+            })
+        return verified_empty
+
+    # 4. Dense embedding representations
+    similarity_matrix = None
+    try:
+        embeddings = get_embeddings()
+        claim_embeddings = np.array(embeddings.embed_documents(eval_claims))
+        evidence_texts = [str(e.get("content", ""))[:2500] for e in valid_evidence]
+        evidence_embeddings = np.array(embeddings.embed_documents(evidence_texts))
+
+        norm_claims = np.linalg.norm(claim_embeddings, axis=1, keepdims=True)
+        norm_evidence = np.linalg.norm(evidence_embeddings, axis=1, keepdims=True)
+        norm_claims[norm_claims == 0] = 1e-9
+        norm_evidence[norm_evidence == 0] = 1e-9
+
+        claim_normed = claim_embeddings / norm_claims
+        evidence_normed = evidence_embeddings / norm_evidence
+        similarity_matrix = np.dot(claim_normed, evidence_normed.T)
+    except Exception:
+        similarity_matrix = None
+
+    # Group evidence items by document_id for multi-source attribution
+    evidence_by_doc: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    all_ev_nums = set().union(*(_extract_numbers(str(e.get("content", ""))) for e in valid_evidence))
+
+    for ev_idx, ev in enumerate(valid_evidence):
+        did = str(ev.get("document_id") or "unknown")
+        if did not in evidence_by_doc:
+            evidence_by_doc[did] = []
+        evidence_by_doc[did].append((ev_idx, ev))
+
+    verified_results: list[dict[str, Any]] = []
+
+    # 5. Evaluate each claim against multi-document evidence
+    for idx, claim_text in enumerate(raw_claims):
+        eval_text = eval_claims[idx]
+        claim_tokens = set(re.findall(r"\w+", eval_text.lower()))
+        claim_nums = _extract_numbers(eval_text)
+
+        # Determine numerical status
+        if not claim_nums:
+            num_status = "not_applicable"
+        elif claim_nums.issubset(all_ev_nums):
+            num_status = "verified"
+        else:
+            num_status = "unverified"
+
+        matched_citations: list[dict[str, Any]] = []
+
+        # Find best supporting passage per compared document
+        for did, doc_ev_list in evidence_by_doc.items():
+            best_doc_ev = None
+            best_doc_score = 0.0
+
+            for ev_idx, ev in doc_ev_list:
+                ev_content = str(ev.get("content", ""))
+                ev_tokens = set(re.findall(r"\w+", ev_content.lower()))
+                lex_score = len(claim_tokens & ev_tokens) / len(claim_tokens) if (claim_tokens and ev_tokens) else 0.0
+
+                if similarity_matrix is not None:
+                    dense_score = float(similarity_matrix[idx][ev_idx])
+                    combined_score = max(dense_score, 0.60 * dense_score + 0.40 * lex_score, lex_score * 0.90)
+                else:
+                    combined_score = lex_score
+
+                # Numerical consistency check
+                if claim_nums:
+                    ev_nums = _extract_numbers(ev_content)
+                    overlap_count = len(claim_nums & ev_nums)
+                    if overlap_count == 0:
+                        # Chunk does not contain any of the claim's asserted numbers
+                        combined_score = min(combined_score * 0.30, 0.25)
+                    else:
+                        # Chunk contains numbers from the claim; check overall grounding
+                        if not claim_nums.issubset(all_ev_nums):
+                            ratio = len(claim_nums & all_ev_nums) / len(claim_nums)
+                            combined_score = combined_score * (0.5 + 0.5 * ratio)
+
+                if combined_score > best_doc_score:
+                    best_doc_score = combined_score
+                    best_doc_ev = ev
+
+            # If document has evidence with meaningful support (>= 0.30)
+            if best_doc_ev is not None and best_doc_score >= 0.30:
+                passage = str(best_doc_ev.get("content", ""))
+                anchor = _extract_anchor_phrase(passage, eval_text)
+                offset = None
+                if anchor and passage:
+                    start_pos = passage.find(anchor)
+                    if start_pos != -1:
+                        offset = {"start": start_pos, "end": start_pos + len(anchor)}
+
+                p = best_doc_ev.get("page", 1)
+                valid_page = int(p) if (isinstance(p, (int, str)) and str(p).isdigit() and int(p) > 0) else 1
+
+                c_status = "supported" if (best_doc_score >= 0.50 and num_status != "unverified") else "partially_supported"
+
+                matched_citations.append({
+                    "document_id": str(best_doc_ev.get("document_id")),
+                    "document_name": str(best_doc_ev.get("document_name") or best_doc_ev.get("document") or "Document"),
+                    "page": valid_page,
+                    "chunk_id": str(best_doc_ev.get("chunk_id") or f"{best_doc_ev.get('document_id')}_{best_doc_ev.get('chunk_index', 0)}"),
+                    "evidence_excerpt": (passage[:180] + "...") if len(passage) > 180 else passage,
+                    "passage_text": passage,
+                    "anchor_phrase": anchor if anchor else None,
+                    "char_offset": offset,
+                    "confidence": round(float(best_doc_score), 3),
+                    "status": c_status
+                })
+
+        # Sort citations descending by confidence
+        matched_citations.sort(key=lambda c: c["confidence"], reverse=True)
+
+        # Derive claim status
+        if any(c["status"] == "supported" for c in matched_citations) and num_status != "unverified":
+            claim_status = "supported"
+            explanation = "Directly supported by source evidence."
+        elif matched_citations or (num_status == "unverified" and any(c["confidence"] >= 0.30 for c in matched_citations)):
+            claim_status = "partially_supported"
+            if num_status == "unverified":
+                explanation = "Partially supported, but contains unverified quantitative metrics."
+            else:
+                explanation = "Partially supported with reasonable comparative inference."
+        else:
+            claim_status = "unsupported"
+            explanation = "Supplied research evidence does not adequately support this claim."
+
+        # Do not attach fabricated citations to unsupported claims
+        active_citations = matched_citations if claim_status != "unsupported" else []
+
+        verified_results.append({
+            "text": claim_text,
+            "verification_status": claim_status,
+            "claim_type": "reported_result" if claim_nums else "comparative_analysis",
+            "numerical_status": num_status,
+            "citations": active_citations,
+            "explanation": explanation
+        })
+
+    return verified_results
+

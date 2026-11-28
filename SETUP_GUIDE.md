@@ -35,6 +35,7 @@ LLM_BASE_URL=https://openrouter.ai/api/v1
 LLM_MODEL=meta-llama/llama-3.3-70b-instruct:free
 
 # Vector Store & Upload Directories
+# (Relative paths automatically resolve relative to the canonical backend directory)
 CHROMA_PERSIST_DIRECTORY=./chroma_db
 UPLOAD_DIRECTORY=./uploads
 EMBEDDING_MODEL=all-MiniLM-L6-v2

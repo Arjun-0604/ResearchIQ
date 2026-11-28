@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   User,
@@ -36,9 +36,49 @@ export const Settings = () => {
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [deletingAccount, setDeletingAccount] = useState(false)
 
-  // AI Preferences state (client-side persisted)
-  const [temperature, setTemperature] = useState(0.3)
+  // AI Preferences state (persisted via UserSettings API)
+  const [temperature, setTemperature] = useState(0.2)
   const [model, setModel] = useState('openai/gpt-4o-mini')
+  const [loadingSettings, setLoadingSettings] = useState(false)
+  const [savingSettings, setSavingSettings] = useState(false)
+
+  useEffect(() => {
+    const loadSettings = async () => {
+      try {
+        setLoadingSettings(true)
+        const data = await authService.getSettings()
+        if (data) {
+          if (data.default_model) setModel(data.default_model)
+          if (typeof data.default_temperature === 'number') setTemperature(data.default_temperature)
+        }
+      } catch (err) {
+        toast.error('Failed to load user settings.')
+      } finally {
+        setLoadingSettings(false)
+      }
+    }
+    loadSettings()
+  }, [])
+
+  const handleUpdateModelSettings = async (e) => {
+    e.preventDefault()
+    try {
+      setSavingSettings(true)
+      const updated = await authService.updateSettings({
+        default_model: model,
+        default_temperature: temperature,
+      })
+      if (updated) {
+        if (updated.default_model) setModel(updated.default_model)
+        if (typeof updated.default_temperature === 'number') setTemperature(updated.default_temperature)
+      }
+      toast.success('Model settings updated successfully!')
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to update model settings.')
+    } finally {
+      setSavingSettings(false)
+    }
+  }
 
   const handleUpdateProfile = async (e) => {
     e.preventDefault()
@@ -247,7 +287,7 @@ export const Settings = () => {
           </div>
         </div>
 
-        <div className="space-y-4 max-w-xl text-sm">
+        <form onSubmit={handleUpdateModelSettings} className="space-y-4 max-w-xl text-sm">
           <div>
             <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2">
               Default LLM Model
@@ -255,6 +295,7 @@ export const Settings = () => {
             <select
               value={model}
               onChange={(e) => setModel(e.target.value)}
+              disabled={loadingSettings || savingSettings}
               className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
             >
               <option value="openai/gpt-4o-mini">OpenAI GPT-4o Mini (via OpenRouter)</option>
@@ -276,11 +317,25 @@ export const Settings = () => {
               max="1"
               step="0.1"
               value={temperature}
+              disabled={loadingSettings || savingSettings}
               onChange={(e) => setTemperature(parseFloat(e.target.value))}
               className="w-full accent-blue-600 cursor-pointer"
             />
           </div>
-        </div>
+
+          <button
+            type="submit"
+            disabled={loadingSettings || savingSettings}
+            className="inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-all disabled:opacity-50"
+          >
+            {savingSettings ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Save className="w-4 h-4" />
+            )}
+            <span>Save Model Settings</span>
+          </button>
+        </form>
       </div>
 
       {/* Account Danger Zone */}

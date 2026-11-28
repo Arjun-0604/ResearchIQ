@@ -24,6 +24,9 @@
 | **DEF-13** | Strict `validate_id` whitelist rejects custom non-standard test IDs (e.g. `perf_user_001`) with HTTP 401 | Low | Backend Test Engineer | **RESOLVED** | 1. Issue request with bearer token having `sub="perf_user_001"`.<br/>2. `get_current_user` calls `validate_id` which enforces either UUID, ObjectId, or `startswith("test_user_")`.<br/>3. Request returns HTTP 401 "Invalid token payload". | Aligned load test generation and mock user fixtures to conform to standard `test_user_` prefix and standard UUID formats. |
 | **DEF-14** | Docker Desktop Engine daemon stopped on Windows developer workstation | Medium | DevOps Engineer | **DOCUMENTED** | 1. Run `docker compose up --build`.<br/>2. CLI returns `failed to connect to docker API at npipe:////./pipe/dockerDesktopLinuxEngine`. | Documented in `SETUP_GUIDE.md` and release notes that Docker Desktop service must be running prior to container orchestration; verified Dockerfile and Compose syntax via `docker compose config`. |
 | **DEF-15** | Dense bi-encoder embeddings produce high similarity (>0.35) for near-miss in-domain unanswerable queries | Medium | AI/RAG Evaluation Engineer | **DOCUMENTED & MITIGATED** | 1. Query with in-domain unanswerable question sharing document keywords.<br/>2. Top retrieved chunk has score ~0.65 > 0.35, passing the pre-retrieval gate. | Proved on 10 held-out evaluation queries that completely out-of-domain queries (H08 polymer synthesis: 0.1440) are cleanly rejected by threshold 0.35, while in-domain near-misses rely on LLM system prompt instructions and post-generation citation veracity verifier. |
+| **DEF-16** | DocumentCard checkbox click bubbles to card container, triggering unintended document navigation | High | Frontend / UI Engineer | **RESOLVED** | 1. Navigate to `/documents`.<br/>2. Click selection checkbox on any document card.<br/>3. Native click event bubbles to card's `onClick` (`navigate('/documents/:id')`).<br/>4. User is navigated away instead of toggling selection. | Attached `onClick={(e) => e.stopPropagation()}` to selection checkbox in `DocumentCard.jsx`. Verified via Playwright comparison E2E Test 1 and production build. |
+| **DEF-17** | Playwright comparison E2E Test 7 selector mismatch with PDFViewerModal controls | Medium | QA / Frontend Engineer | **RESOLVED** | 1. Run Playwright comparison E2E Test 7.<br/>2. Test looks for `input[aria-label="Current page number"]` and `button[aria-label="Close PDF Viewer"]`.<br/>3. Element lookup times out because actual modal components use `aria-label="Jump to page"` and `aria-label="Close Viewer"`. | Updated Playwright Test 7 locators to target `input[aria-label="Jump to page"]` and `button[aria-label="Close Viewer"]`. Verified 7/7 tests pass cleanly. |
+| **DEF-18** | Over-inclusive citation attribution for single-document numerical claims in multi-document pool | High | AI / RAG Engineer | **RESOLVED** | 1. Execute `verify_comparison_claims` with single-document numerical claim.<br/>2. Other document discusses same general topic but has different numbers.<br/>3. Because claim number was present in pool, chunk lacking the number bypassed score penalty and was cited. | Added strict per-chunk numerical overlap penalty (`min(score * 0.30, 0.25)`) when `overlap_count == 0` for quantitative claims. Verified single-document claim cites only supporting document. |
 
 ---
 
@@ -118,3 +121,28 @@
 - **Impact:** Scalar score threshold of 0.35 intercepts out-of-domain queries (e.g. score 0.1440) but near-miss in-domain queries share domain vocabulary and score > 0.35.
 - **Root Cause:** Dense bi-encoder sentence representations map domain documents to adjacent vector clusters.
 - **Resolution:** Validated through empirical held-out eval. Documented that in-domain near-misses must be handled via LLM system prompt refusal and post-generation citation veracity verification.
+
+### DEF-16: DocumentCard Selection Checkbox Click Event Bubbling to Card Container
+- **Role:** Frontend / UI Engineer
+- **Impact:** Selecting a document for multi-document comparison navigated the browser away from `/documents` to `/documents/:id`, causing comparison selection workflow to fail.
+- **Root Cause:** In `frontend/src/components/DocumentCard.jsx`, `e.stopPropagation()` was attached only to `onChange` of `<input type="checkbox">`. The native `click` event bubbled to the parent container `<div role="button" onClick={onClick}>`, triggering `navigate('/documents/' + doc.id)`.
+- **Resolution:** Added `onClick={(e) => e.stopPropagation()}` to the selection checkbox in `DocumentCard.jsx` line 70 while preserving existing `onChange`, `checked`, and `aria-label` attributes. Verified by successful execution of Playwright Comparison E2E Test 1 and clean production build.
+
+### DEF-17: Comparison Citation Verifier Exception Fallback Overstated Evidence Corroboration
+- **Role:** AI / Backend Engineer
+- **Impact:** When an unhandled exception occurred during comparative claim verification in `compare_documents`, all extracted comparison claims were assigned `verification_status="partially_supported"` with a `grounding_score` of `50.0` and explanation `"Verification fallback"`. This risked misleading users by falsely implying evidence support when the verification sub-pipeline had failed.
+- **Root Cause:** In `backend/app/ai/rag_chain.py`, the `except Exception as ver_exc` handler defaulted to `partially_supported` with a 50.0 grounding score.
+- **Resolution:** Updated exception fallback in `backend/app/ai/rag_chain.py` to assign `verification_status="unsupported"`, `grounding_score=0.0`, `supported_claims=0`, `partially_supported_claims=0`, and `explanation="Verification unavailable: unable to process claim evidence."`.
+
+### DEF-18: Semantic Conflation of Verification Failure and Factual Unsupportedness, and False 100% Grounding Score on Zero-Claim Sets
+- **Role:** AI / Backend / Frontend Engineer
+- **Impact:**
+  1. Conflation: Marking claims as `unsupported` when verification failed conflated operational infrastructure failure with a completed evaluation that found no evidence. This risked falsely communicating to users that their claims had been disproven.
+  2. Zero-Claim Distortion: When zero comparison claims existed or when verification failed, defaulting `grounding_score` to 100.0 falsely communicated perfect evidence grounding.
+- **Root Cause:** Absence of a distinct `unverified` status in `StructuredClaim` and `ComparisonVerificationSummary`, and ternary defaulting to 100.0 on zero claims in `rag_chain.py`.
+- **Resolution:**
+  1. Updated `StructuredClaim` and `ComparisonVerificationSummary` in `backend/app/schemas/document.py` to support `unverified_claims` and `grounding_score: Optional[float] = None`.
+  2. In `backend/app/ai/rag_chain.py`, operational exceptions assign `verification_status="unverified"`, `grounding_score=None`, `unsupported_claims=0`, and `unverified_claims=len(claims)`.
+  3. For zero claims, `grounding_score` is strictly `None`.
+  4. In `frontend/src/pages/Documents.jsx`, updated UI to render a distinct `Unverified` status badge and neutral summary states (`No claims to verify` / `Verification Unavailable`).
+  5. Added automated regression tests in `backend/tests/test_document_comparison.py` verifying all semantic states and serialization.

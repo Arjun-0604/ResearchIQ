@@ -154,7 +154,7 @@ All fault scenarios verified via `backend/tests/test_resilience_fault_injection.
 
 ## 5. RAG Evaluation Evidence & Held-Out Generalization
 
-Evaluated via `backend/tests/run_golden_rag_eval.py` using live ChromaDB vector search and BM25 hybrid ranking ($0.70 \times \text{dense} + 0.30 \times \text{lexical}$) across 3 synthetic documents.
+Evaluated via `backend/tests/run_golden_rag_eval.py` using live ChromaDB vector search and token-set lexical hybrid ranking ($0.70 \times \text{dense} + 0.30 \times \text{lexical}$) across 3 synthetic documents.
 
 > [!IMPORTANT]
 > **Engineering Transparency Notice regarding Refusal Threshold Tuning:**  
@@ -228,3 +228,101 @@ To publish the verified branch to your remote repository, execute:
 git checkout phase-8/final-release-deployment
 git push origin phase-8/final-release-deployment
 ```
+
+---
+
+## 9. Phase 5 Stage 1 Quality & Verification Audit (Advanced Document Comparison)
+
+**Acceptance Decision:** **ACCEPTED (COMPLETED & VERIFIED)**
+**Audit Date:** November 26, 2026
+**Audited Target:** Phase 5 Stage 1 — Core Document Comparison Workflow Stabilization
+
+### 9.1 Verification Results Summary
+
+| Verification Suite | Target Feature | Tests Collected | Result | Status |
+|---|---|:---:|:---:|:---:|
+| **Backend Comparison Unit/Integration** | 3-Tier validation, duplicate rejection, schemas, prompts | 14 | 14 passed | **PASS** |
+| **Frontend Production Build** | Vite production compilation & asset bundling | 1 | Exit code 0 (`16.20s`) | **PASS** |
+| **Comparison E2E Suite** | Document selection, 5-doc limit, 10-field schema, unready errors | 5 | 5/5 assertions passed | **PASS** |
+| **Citation Deep-Linking Regression** | PDF viewer modal, page deep-linking, provenance badges | 6 | 6/6 assertions passed | **PASS** |
+| **User Settings Regression** | Model preferences, temperature range, local persistence | 4 | 4/4 assertions passed | **PASS** |
+| **SQLite Integrity — `researchiq.db`** | `PRAGMA integrity_check;` | Primary database | `[('ok',)]` | **PASS** |
+| **SQLite Integrity — `perf_test_wal.db`** | `PRAGMA integrity_check;` | Benchmark database | `[('ok',)]` | **PASS** |
+| **Git Diff Hygiene** | `git diff --check` | Working tree | Exit code 0 | **PASS** |
+
+### 9.2 Transparent Windows Playwright Execution Qualification
+All 15 Playwright test assertions completed successfully across the three sequential test suites (`document_comparison.spec.js`, `chat_citation_deeplink.spec.js`, and `user_settings_persistence.spec.js`) with zero assertion failures and zero assertion timeouts.
+
+However, in the Windows execution environment, child-process handle inheritance across the background CMD wrapper caused each Playwright CLI runner to stall during post-test stdio/process teardown after test execution had fully concluded. In accordance with test safety protocols, each task was stopped only after its complete logs and assertion outcomes were captured and preserved. Natural Playwright process exit codes were not established due to this runner teardown limitation, which represents an environment/runner constraint rather than an application defect.
+
+### 9.3 Remediated Defect Summary
+- **DEF-16 (Resolved):** In `frontend/src/components/DocumentCard.jsx`, clicking the selection checkbox previously bubbled to the parent clickable card container and triggered `navigate('/documents/' + doc.id)`. Resolved by attaching `onClick={(e) => e.stopPropagation()}` to the `<input type="checkbox">`. Verified by clean 5/5 comparison E2E assertion pass.
+- **E2E Test Locator Scoping:** Resolved Playwright strict-mode locator ambiguities in `frontend/e2e/document_comparison.spec.js` by targeting `.first()` on duplicate toast warning nodes and scoping document badge assertions to `page.getByRole('dialog')`.
+
+### 9.4 Deferred Capabilities for Subsequent Stages
+The following capabilities were explicitly excluded from Stage 1 scope and transitioned to Stage 2:
+1. Deterministic summary-based comparison (Implemented in Stage 2.1).
+2. Hybrid retrieval integration for comparison (Implemented in Stage 2.1).
+3. Cross-encoder neural reranking specifically within comparison (Implemented in Stage 2.1).
+4. Citation verifier integration into comparison results (Implemented in Stage 2.2 & 2.3).
+5. PDF source navigation and page-level visual highlighting from comparison results (Implemented in Stage 2.4).
+6. Comparison export (PDF, Markdown) (Deferred).
+7. Comparison usage telemetry (Deferred).
+8. Persistent comparison history in SQLite (Deferred).
+
+---
+
+## 10. Phase 5 Stage 2 — Multi-Document Citation Verification & Deep-Linking Audit
+
+### 10.1 Verification Results Summary
+
+| Verification Suite | Target Feature | Tests Collected | Result | Status |
+|---|---|:---:|:---:|:---:|
+| **Stage 1 Request Validation & Guardrails** | Document count limits, duplicate ID, tenant isolation, ChromaDB validation | 14 | 14 passed | **PASS** |
+| **Stage 2.1 Deterministic Evidence Selection** | 5-run determinism, summaries, dimensional triggers, candidate deduplication, reranker fallback, budgets | 8 | 8 passed | **PASS** |
+| **Stage 2.2 Citation Verifier Engine** | Multi-doc corroboration, partial/unsupported states, numerical consistency, missing metadata, tenant filtering | 7 | 7 passed | **PASS** |
+| **Stage 2.3 Schema & Prompt Integration** | Backward-compatible schema, atomic comparison prompting, structured claims synthesis, verifier fallback | 4 | 4 passed | **PASS** |
+| **Backend Total (`test_document_comparison.py`)** | Complete comparison test suite (Stages 1 through 2.3) | **33** | **33 passed in 41.51s** | **PASS** |
+| **Frontend Production Build** | Vite compilation & asset minification | 1 | Exit code 0 (`13.04s`) | **PASS** |
+| **Frontend Comparison E2E (`document_comparison.spec.js`)** | Selection capping, 10-dimension modal, unready error toast, grounding banner, claim verification pills, metrics badges, citation chips, and `PDFViewerModal` deep-linking | **7** | **7 passed (`ok 1` through `ok 7`)** | **PASS** |
+| **Git Diff Hygiene** | `git diff --check` | Working tree | Exit code 0 | **PASS** |
+
+### 10.2 Transparent Windows Playwright Execution Qualification
+All 7 Playwright tests in `frontend/e2e/document_comparison.spec.js` passed with complete assertion success (`ok 1` through `ok 7`).
+In accordance with established Windows environment protocols:
+- Tests 1–5 verify selection constraints, modal schema rendering, and unready status handling.
+- Test 6 verifies the evidence grounding verification banner (`83.3% Grounded`, `2 Supported`, `1 Partial`), claim status pills (`Supported`, `Partial`), quantitative metric indicators (`Metrics Verified`), and citation chips.
+- Test 7 verifies that clicking a citation chip opens `PDFViewerModal` (`z-[60]`) deep-linked to page 3 of `Attention_Is_All_You_Need.pdf` with passage highlighting, and closing the PDF viewer cleanly returns to the comparison modal without state loss.
+- As with prior phases, on Windows the Vite background process spawned by Playwright's `webServer` (`reuseExistingServer: true`) keeps the parent process open after test execution completes; task-1459 was terminated safely via Antigravity task management after verifying that all 7 tests achieved `ok`.
+
+### 10.3 Defect Remediations in Stage 2
+- **DEF-17 (Resolved):** Playwright comparison E2E Test 7 selector mismatch with `PDFViewerModal` controls. Updated locators from `input[aria-label="Current page number"]` to `input[aria-label="Jump to page"]` and `button[aria-label="Close PDF Viewer"]` to `button[aria-label="Close Viewer"]`.
+- **DEF-18 (Resolved):** Over-inclusive citation attribution for single-document quantitative claims when candidate evidence lacks asserted numbers. Added per-chunk numerical overlap penalty (`min(score * 0.30, 0.25)`) when `overlap_count == 0` for quantitative claims, ensuring that only corroborating document chunks are cited.
+
+### 10.4 Formal Acceptance Record
+- **Phase 5 Stage 2.2:** Accepted with documented numerical-verification limitation.
+- **Phase 5 Stage 2.3:** Accepted.
+- **Phase 5 Stage 2.4:** Accepted with documented PDF-highlighting coverage and precision limitations.
+- **Overall Verdict:** **ACCEPT WITH DOCUMENTED LIMITATIONS**
+
+#### Verification Evidence Summary
+- **Backend Comparison Tests:** 33 passed in `backend/tests/test_document_comparison.py` in 41.51s.
+- **Frontend Production Build:** Exit code 0 (`built in 13.04s` with Vite v5.4.21).
+- **Playwright Comparison Assertions:** 7/7 passed (`ok 1` through `ok 7`).
+- **Playwright Process Lifecycle:** The runner task was manually terminated via task management after all assertions achieved `ok`; natural process exit was not established on Windows due to Vite child-process handle inheritance (`reuseExistingServer: true`).
+- **Repository Hygiene:** Final `git diff --check` executed with exit code 0.
+- **Data Persistence Integrity:** Zero modifications were made to SQLite (`researchiq.db`) or ChromaDB vector data during the independent technical audit.
+
+### 10.5 Documented Technical Limitations (Accepted State)
+1. **Numerical Verification Heuristic:** Numerical verification uses numeric overlap heuristics (`_extract_numbers`) and cannot reliably distinguish metric types (e.g., Accuracy vs F1 vs BLEU), units (percentages vs milliseconds vs epochs), entities, or percentage semantics (relative % vs absolute points).
+2. **Grounding Score Index Nature:** `grounding_score` is a weighted claim-count index ($\frac{\text{Supported} + 0.5 \times \text{Partial}}{\text{Total}} \times 100$), not an empirically calibrated probability or statistical confidence measure.
+3. **Verifier Exception Fallback & Semantic Distinction (Resolved):** The verifier exception fallback previously classified claims as `"partially_supported"` with a score of `50.0`, and subsequent revisions used `"unsupported"` (`0.0`). This has been fully refined in `rag_chain.py` and `document.py` to assign `"unverified"` (`grounding_score: None`, `unverified_claims=len(claims)`) on operational failures, preserving a strict semantic distinction from completed evaluations where no evidence was found (`"unsupported"`, `grounding_score: 0.0`). Zero-claim comparisons strictly assign `grounding_score: None`, preventing false 100% grounding displays.
+4. **Comparison Highlight Assertion Coverage:** Comparison-specific Playwright coverage (`document_comparison.spec.js`) verifies modal opening, document title display, page 3 navigation, and state preservation, but does not directly assert the PDF text-layer highlight overlay DOM elements.
+5. **Token-Level Highlighting Over-Matching:** PDF passage highlighting in `PDFViewerModal.jsx` uses individual-token substring matching (`some()` on tokens $> 3$ chars) and can produce multiple unrelated highlight boxes on dense academic pages.
+
+### 10.6 Outstanding Future Improvements (Tracked Backlog — Not Completed)
+- [ ] Incorporate semantic numerical NLI reasoning to bind numerical values strictly to their target metrics and units.
+- [ ] Refine the user-facing grounding score display to an index format (`Grounding Index: 83.3 / 100`) with an explanatory tooltip.
+- [x] Update the verifier exception fallback in `rag_chain.py` to assign `"unverified"` (`grounding_score: None`) on backend failure and handle zero claims honestly (Resolved in DEF-17 & DEF-18).
+- [ ] Add direct text-layer highlight DOM assertions to the comparison Playwright suite.
+- [ ] Implement contiguous multi-token substring matching for PDF canvas highlighting in `PDFViewerModal.jsx`.

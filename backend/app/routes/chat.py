@@ -17,6 +17,7 @@ from app.ai.rag_chain import DocumentSummaryError
 from app.ai.prompts import QA_PROMPT
 from app.ai.retriever import search, async_search
 from app.ai.citation_verifier import verify_answer_citations
+from app.services.auth_service import get_user_llm_preferences
 from app.utils.validation import validate_id, validate_object_id
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
@@ -68,8 +69,16 @@ async def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
                     raise HTTPException(status_code=404, detail=f"Document {did} not found")
                 valid_document_ids.append(doc_id_clean)
 
+    user_prefs = await get_user_llm_preferences(user_id)
     try:
-        answer_data = await rag_chain.ask_question(user_id, request.message, valid_document_ids, history)
+        answer_data = await rag_chain.ask_question(
+            user_id,
+            request.message,
+            valid_document_ids,
+            history,
+            model=user_prefs["model"],
+            temperature=user_prefs["temperature"]
+        )
     except LLMError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message)
     except Exception as exc:
@@ -107,7 +116,7 @@ async def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
                 task_type="chat",
                 reference_id=asst_msg.id,
                 provider=telemetry.get("provider", "openrouter"),
-                model=telemetry.get("model", settings.LLM_MODEL),
+                model=telemetry.get("model", user_prefs["model"]),
                 prompt_tokens=telemetry.get("prompt_tokens", 0),
                 completion_tokens=telemetry.get("completion_tokens", 0),
                 total_tokens=telemetry.get("total_tokens", 0),
@@ -209,6 +218,11 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
             )
             session.add(assistant_msg)
         return StreamingResponse(refusal_event_generator(), media_type="text/event-stream")
+    # Upfront load user LLM preferences before returning StreamingResponse
+    user_prefs = await get_user_llm_preferences(user_id)
+    user_model = user_prefs["model"]
+    user_temperature = user_prefs["temperature"]
+
     context_parts = []
     sources = []
     unique_sources = set()
@@ -278,7 +292,7 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
         full_answer = []
         token_usage_accumulated = None
         try:
-            llm = get_llm(temperature=0.2, streaming=True)
+            llm = get_llm(model=user_model, temperature=user_temperature, streaming=True)
             async for token_chunk in llm.astream(messages):
                 token_text = token_chunk.content
                 if token_text:
@@ -307,10 +321,10 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
             comp_tok = token_usage_accumulated.get("output_tokens") or token_usage_accumulated.get("completion_tokens", 0)
             tot_tok = token_usage_accumulated.get("total_tokens", prompt_tok + comp_tok)
             if tot_tok > 0:
-                cost = calculate_cost_usd(settings.LLM_MODEL, prompt_tok, comp_tok)
+                cost = calculate_cost_usd(user_model, prompt_tok, comp_tok)
                 telemetry_rec = TokenTelemetry(
                     provider="openrouter",
-                    model=settings.LLM_MODEL,
+                    model=user_model,
                     prompt_tokens=prompt_tok,
                     completion_tokens=comp_tok,
                     total_tokens=tot_tok,
@@ -321,7 +335,7 @@ async def chat_stream(request: ChatRequest, user: dict = Depends(get_current_use
         if telemetry_rec is None:
             telemetry_rec = extract_telemetry_from_response(
                 response=None,
-                model=settings.LLM_MODEL,
+                model=user_model,
                 provider="openrouter",
                 prompt_text=full_prompt_text,
                 completion_text=final_text

@@ -100,7 +100,7 @@ All 20 required user journeys are fully verified:
 When presenting this project to interviewers or hiring managers:
 
 1. **Architecture Story:**
-   Highlight the multi-stage RAG pipeline combining hybrid retrieval (dense embeddings via `all-MiniLM-L6-v2` + BM25-style lexical matching) with citation verification.
+   Highlight the multi-stage RAG pipeline combining hybrid retrieval (dense embeddings via `all-MiniLM-L6-v2` + token-set lexical overlap matching) with citation verification.
 2. **Hallucination Prevention:**
    Demonstrate the `CitationVerifier` module: explains how generated claims are split, cross-referenced with retrieved text chunks via cosine similarity, and flagged with supported/partially supported/unsupported veracity tags.
 3. **Agentic Workflow:**

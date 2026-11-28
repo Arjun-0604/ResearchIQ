@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.database.sqlite import session_scope
 from app.database.models import ResearchTask, Document
 from app.ai import graph
+from app.services.auth_service import get_user_llm_preferences
 from app.utils.validation import validate_id, validate_object_id
 
 logger = logging.getLogger(__name__)
@@ -68,7 +69,14 @@ async def _update_step(task_id_str: str, step_idx: int, step_label: str, extra_u
         logger.warning(f"Error updating step for research task {task_id_str}: {err}")
 
 
-async def _execute_research_job(task_id_str: str, question: str, user_id: str, document_ids: list[str]):
+async def _execute_research_job(
+    task_id_str: str,
+    question: str,
+    user_id: str,
+    document_ids: list[str],
+    model: Optional[str] = None,
+    temperature: Optional[float] = None
+):
     def on_step_callback(node_name: str, node_output: dict):
         step_idx, step_label = STEP_MAPPING.get(node_name, (0, node_name))
         event = {
@@ -89,11 +97,23 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
         # Update DB async
         asyncio.create_task(_update_step(task_id_str, step_idx, step_label, extra_db_updates))
 
+    # Resolve snapshot fallback for legacy tasks if model or temperature is None
+    effective_model = model
+    effective_temperature = temperature
+    if effective_model is None or effective_temperature is None:
+        user_prefs = await get_user_llm_preferences(user_id)
+        if effective_model is None:
+            effective_model = user_prefs["model"]
+        if effective_temperature is None:
+            effective_temperature = user_prefs["temperature"]
+
     try:
         res = await graph.run_research(
             question=question,
             user_id=user_id,
             document_ids=document_ids,
+            model=effective_model,
+            temperature=effective_temperature,
             on_step_callback=on_step_callback
         )
         now = datetime.now(timezone.utc)
@@ -108,7 +128,7 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
             from app.config.settings import settings
             telemetry_data = extract_telemetry_from_response(
                 response=None,
-                model=settings.LLM_MODEL,
+                model=effective_model,
                 provider="openrouter",
                 prompt_text=question,
                 completion_text=final_answer_text
@@ -136,7 +156,7 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
                         task_type="research",
                         reference_id=task_id_str,
                         provider=telemetry_data.get("provider", "openrouter"),
-                        model=telemetry_data.get("model", settings.LLM_MODEL),
+                        model=telemetry_data.get("model", effective_model),
                         prompt_tokens=telemetry_data.get("prompt_tokens", 0),
                         completion_tokens=telemetry_data.get("completion_tokens", 0),
                         total_tokens=telemetry_data.get("total_tokens", 0),
@@ -198,8 +218,23 @@ async def _execute_research_job(task_id_str: str, question: str, user_id: str, d
         _running_jobs.pop(task_id_str, None)
 
 
-async def start_research(user_id: str, question: str, document_ids: list[str], mode: str) -> dict:
+async def start_research(
+    user_id: str,
+    question: str,
+    document_ids: list[str],
+    mode: str,
+    model: Optional[str] = None,
+    temperature: Optional[float] = None
+) -> dict:
     user_id_str = str(validate_id(user_id, "user ID"))
+
+    # Resolve snapshot fallback if model or temperature is None
+    if model is None or temperature is None:
+        user_prefs = await get_user_llm_preferences(user_id_str)
+        if model is None:
+            model = user_prefs["model"]
+        if temperature is None:
+            temperature = user_prefs["temperature"]
 
     valid_doc_ids = []
     if document_ids:
@@ -219,6 +254,8 @@ async def start_research(user_id: str, question: str, document_ids: list[str], m
             question=question,
             document_ids=valid_doc_ids,
             mode=mode,
+            model=model,
+            temperature=temperature,
             status="running",
             step_index=0,
             current_step="Query received",
@@ -236,7 +273,9 @@ async def start_research(user_id: str, question: str, document_ids: list[str], m
         task_id_str=task_id_str,
         question=question,
         user_id=user_id_str,
-        document_ids=valid_doc_ids
+        document_ids=valid_doc_ids,
+        model=model,
+        temperature=temperature
     ))
     _running_jobs[task_id_str] = bg_job
 

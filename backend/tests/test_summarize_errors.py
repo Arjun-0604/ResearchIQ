@@ -117,7 +117,7 @@ class TestSummarizeErrorHandling(unittest.TestCase):
             with self.assertRaises(DocumentSummaryError) as ctx:
                 await summarize_document("user_123", "doc_123")
             self.assertEqual(ctx.exception.status_code, 404)
-            self.assertIn("LLM_MODEL", ctx.exception.message)
+            self.assertIn("was not found or is unavailable", ctx.exception.message)
 
         run_coro(_test())
 

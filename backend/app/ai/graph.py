@@ -25,6 +25,8 @@ class ResearchState(TypedDict, total=False):
     question: str
     user_id: str
     document_ids: list[str]
+    model: Optional[str]
+    temperature: Optional[float]
     route: str
     is_complex: bool
     sub_questions: list[str]
@@ -50,7 +52,7 @@ async def analyze_query(state: ResearchState) -> dict[str, Any]:
     doc_ids = state.get("document_ids") or []
     doc_ids_str = ", ".join(doc_ids) if doc_ids else "None"
 
-    llm = get_llm(temperature=0.0)
+    llm = get_llm(model=state.get("model"), temperature=0.0)
     prompt = STRUCTURED_QUERY_ANALYSIS_PROMPT.format(
         question=question,
         document_ids=doc_ids_str
@@ -289,7 +291,9 @@ async def generate_answer(state: ResearchState) -> dict[str, Any]:
     evidence. Enforces structured JSON output with executive summary, key findings,
     cross-source synthesis, and attributed sources.
     """
-    llm = get_llm(temperature=0.2)
+    user_temp = state.get("temperature")
+    active_temp = user_temp if user_temp is not None else 0.2
+    llm = get_llm(model=state.get("model"), temperature=active_temp)
     prompt = RESEARCH_ANALYSIS_PROMPT.format(
         question=state["question"],
         evidence=state.get("combined_evidence", "")
@@ -475,6 +479,8 @@ async def run_research(
     question: str,
     user_id: str,
     document_ids: list[str],
+    model: Optional[str] = None,
+    temperature: Optional[float] = None,
     on_step_callback: Optional[Callable[[str, dict], None]] = None
 ) -> dict:
     """
@@ -486,6 +492,8 @@ async def run_research(
         "question": question,
         "user_id": user_id,
         "document_ids": document_ids,
+        "model": model,
+        "temperature": temperature,
         "route": "",
         "is_complex": False,
         "sub_questions": [],

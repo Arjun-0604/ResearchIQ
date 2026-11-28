@@ -1,4 +1,12 @@
+from datetime import datetime
+from typing import Optional
 from pydantic import BaseModel, EmailStr, Field, field_validator
+
+ALLOWED_MODELS = (
+    "openai/gpt-4o-mini",
+    "anthropic/claude-3.5-haiku",
+    "meta-llama/llama-3.3-70b-instruct",
+)
 
 class RegisterRequest(BaseModel):
     name: str
@@ -29,3 +37,26 @@ class ChangePasswordRequest(BaseModel):
 
 class UpdateProfileRequest(BaseModel):
     name: str | None = None
+
+class UserSettingsResponse(BaseModel):
+    user_id: Optional[str] = None
+    default_model: str
+    default_temperature: float
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+class UserSettingsUpdateRequest(BaseModel):
+    default_model: Optional[str] = Field(None, description="Selected LLM model identifier")
+    default_temperature: Optional[float] = Field(None, ge=0.0, le=1.0, description="Temperature between 0.0 and 1.0")
+
+    @field_validator("default_model")
+    @classmethod
+    def validate_allowed_model(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        clean = v.strip() if isinstance(v, str) else ""
+        if clean not in ALLOWED_MODELS:
+            raise ValueError(
+                f"Invalid model '{v}'. Supported models are: {', '.join(ALLOWED_MODELS)}"
+            )
+        return clean

@@ -6,7 +6,7 @@ ReDoc: `http://localhost:8000/redoc`
 
 ---
 
-## Complete API Endpoint Summary (28 Active Endpoints)
+## Complete API Endpoint Summary (30 Active Endpoints)
 
 | # | Group | Method | Path | Authentication | Description |
 |:---:|:---|:---:|:---|:---:|:---|
@@ -18,26 +18,28 @@ ReDoc: `http://localhost:8000/redoc`
 | 6 | Auth | `PUT` | `/api/auth/profile` | Bearer JWT | Update authenticated user profile attributes (name) |
 | 7 | Auth | `PUT` | `/api/auth/change-password` | Bearer JWT | Update password with current password verification |
 | 8 | Auth | `DELETE` | `/api/auth/account` | Bearer JWT | Delete account and cascade purge disk, DB, and ChromaDB data |
-| 9 | Documents | `POST` | `/api/documents/upload` | Bearer JWT | Upload and ingest PDF document into vector store |
-| 10 | Documents | `GET` | `/api/documents/` | Bearer JWT | List all uploaded documents for the user with optional search |
-| 11 | Documents | `GET` | `/api/documents/stats` | Bearer JWT | Retrieve document, conversation, message, and task count stats |
-| 12 | Documents | `GET` | `/api/documents/{document_id}` | Bearer JWT | Retrieve metadata and processing status for a single document |
-| 13 | Documents | `GET` | `/api/documents/{document_id}/file` | Bearer JWT | Stream PDF binary with HTTP 206 Partial Content (Range) support |
-| 14 | Documents | `DELETE` | `/api/documents/{document_id}` | Bearer JWT | Delete document, disk file, and associated ChromaDB vectors |
-| 15 | Documents | `POST` | `/api/documents/{document_id}/summarize` | Bearer JWT | Generate hierarchical map-reduce executive summary |
-| 16 | Documents | `POST` | `/api/documents/compare` | Bearer JWT | Multi-document comparative theme and divergence analysis |
-| 17 | Chat | `POST` | `/api/chat/` | Bearer JWT | Synchronous multi-turn RAG question answering with verification |
-| 18 | Chat | `POST` | `/api/chat/stream` | Bearer JWT | Real-time SSE token stream with citation and veracity events |
-| 19 | Chat | `GET` | `/api/chat/conversations` | Bearer JWT | List all conversation threads owned by the user |
-| 20 | Chat | `GET` | `/api/chat/conversations/{conversation_id}` | Bearer JWT | Retrieve conversation thread with full chronological message history |
-| 21 | Chat | `PUT` | `/api/chat/conversations/{conversation_id}` | Bearer JWT | Rename conversation title |
-| 22 | Chat | `DELETE` | `/api/chat/conversations/{conversation_id}` | Bearer JWT | Delete conversation thread and cascading message history |
-| 23 | Research | `POST` | `/api/research/` | Bearer JWT | Dispatch asynchronous LangGraph multi-agent research workflow |
-| 24 | Research | `GET` | `/api/research/` | Bearer JWT | List all autonomous research tasks for the user |
-| 25 | Research | `GET` | `/api/research/{research_id}` | Bearer JWT | Retrieve detailed status, steps, synthesis, and task results |
-| 26 | Research | `POST` | `/api/research/{research_id}/cancel` | Bearer JWT | Explicitly cancel an active background research task |
-| 27 | Research | `GET` | `/api/research/{research_id}/events` | Bearer JWT | SSE stream delivering real-time agent execution node progress |
-| 28 | Research | `GET` | `/api/research/{research_id}/export` | Bearer JWT | Export synthesized research dossier (PDF, DOCX, Markdown) |
+| 9 | Auth | `GET` | `/api/auth/settings` | Bearer JWT | Retrieve user model preference and temperature settings |
+| 10 | Auth | `PUT` | `/api/auth/settings` | Bearer JWT | Update user model preference and temperature settings |
+| 11 | Documents | `POST` | `/api/documents/upload` | Bearer JWT | Upload and ingest PDF document into vector store |
+| 12 | Documents | `GET` | `/api/documents/` | Bearer JWT | List all uploaded documents for the user with optional search |
+| 13 | Documents | `GET` | `/api/documents/stats` | Bearer JWT | Retrieve document, conversation, message, and task count stats |
+| 14 | Documents | `GET` | `/api/documents/{document_id}` | Bearer JWT | Retrieve metadata and processing status for a single document |
+| 15 | Documents | `GET` | `/api/documents/{document_id}/file` | Bearer JWT | Stream PDF binary with HTTP 206 Partial Content (Range) support |
+| 16 | Documents | `DELETE` | `/api/documents/{document_id}` | Bearer JWT | Delete document, disk file, and associated ChromaDB vectors |
+| 17 | Documents | `POST` | `/api/documents/{document_id}/summarize` | Bearer JWT | Generate hierarchical map-reduce executive summary |
+| 18 | Documents | `POST` | `/api/documents/compare` | Bearer JWT | Multi-document comparative theme and divergence analysis |
+| 19 | Chat | `POST` | `/api/chat/` | Bearer JWT | Synchronous multi-turn RAG question answering with verification |
+| 20 | Chat | `POST` | `/api/chat/stream` | Bearer JWT | Real-time SSE token stream with citation and veracity events |
+| 21 | Chat | `GET` | `/api/chat/conversations` | Bearer JWT | List all conversation threads owned by the user |
+| 22 | Chat | `GET` | `/api/chat/conversations/{conversation_id}` | Bearer JWT | Retrieve conversation thread with full chronological message history |
+| 23 | Chat | `PUT` | `/api/chat/conversations/{conversation_id}` | Bearer JWT | Rename conversation title |
+| 24 | Chat | `DELETE` | `/api/chat/conversations/{conversation_id}` | Bearer JWT | Delete conversation thread and cascading message history |
+| 25 | Research | `POST` | `/api/research/` | Bearer JWT | Dispatch asynchronous LangGraph multi-agent research workflow |
+| 26 | Research | `GET` | `/api/research/` | Bearer JWT | List all autonomous research tasks for the user |
+| 27 | Research | `GET` | `/api/research/{research_id}` | Bearer JWT | Retrieve detailed status, steps, synthesis, and task results |
+| 28 | Research | `POST` | `/api/research/{research_id}/cancel` | Bearer JWT | Explicitly cancel an active background research task |
+| 29 | Research | `GET` | `/api/research/{research_id}/events` | Bearer JWT | SSE stream delivering real-time agent execution node progress |
+| 30 | Research | `GET` | `/api/research/{research_id}/export` | Bearer JWT | Export synthesized research dossier (PDF, DOCX, Markdown) |
 
 ---
 
@@ -205,6 +207,41 @@ Permanently deletes the authenticated user's account with complete cascading cle
   - `401 Unauthorized`: `{"detail": "Could not validate credentials"}`
   - `404 Not Found`: `{"detail": "User not found"}`
 
+### `GET /api/auth/settings`
+Retrieves the persistent AI model preferences and generation settings for the authenticated user.
+- **Authentication**: Required (`Authorization: Bearer <token>`)
+- **Request Body**: None
+- **Response `200 OK`**:
+  ```json
+  {
+    "default_model": "openai/gpt-4o-mini",
+    "default_temperature": 0.3
+  }
+  ```
+- **Error Responses**:
+  - `401 Unauthorized`: `{"detail": "Could not validate credentials"}`
+
+### `PUT /api/auth/settings`
+Updates the persistent AI model preferences and generation settings for the authenticated user with model whitelist and temperature validation (`0.0 <= temperature <= 1.0`).
+- **Authentication**: Required (`Authorization: Bearer <token>`)
+- **Request Body** (`UserSettingsUpdateRequest`):
+  ```json
+  {
+    "default_model": "openai/gpt-4o-mini",
+    "default_temperature": 0.5
+  }
+  ```
+- **Response `200 OK`**:
+  ```json
+  {
+    "default_model": "openai/gpt-4o-mini",
+    "default_temperature": 0.5
+  }
+  ```
+- **Error Responses**:
+  - `400 Bad Request`: Invalid model name or temperature out of range `[0.0, 1.0]`
+  - `401 Unauthorized`: `{"detail": "Could not validate credentials"}`
+
 ---
 
 ## 3. Documents (`/api/documents`)
@@ -371,7 +408,7 @@ Generates a hierarchical map-reduce executive summary of the document using the 
   - `502 Bad Gateway`: Upstream LLM provider failure or quota exhaustion.
 
 ### `POST /api/documents/compare`
-Executes an automated cross-document comparative analysis across two or more uploaded documents owned by the user, identifying core themes, structural differences, and synthesis points.
+Executes an automated cross-document comparative analysis across two to five uploaded documents owned by the user, generating structured analysis across 10 analytical dimensions with untrusted prompt context isolation, deterministic evidence selection, multi-document citation verification, and persistent user LLM preferences.
 - **Authentication**: Required (`Authorization: Bearer <token>`)
 - **Request Body Schema** (`CompareRequest`):
   ```json
@@ -379,25 +416,97 @@ Executes an automated cross-document comparative analysis across two or more upl
     "document_ids": ["doc_id_1", "doc_id_2"]
   }
   ```
-  - `document_ids`: array of strings (required, minimum 2 document IDs)
-- **Response `200 OK`**:
+  - `document_ids`: array of strings (required, min 2, max 5 document IDs, duplicates rejected)
+- **Response `200 OK`** (`ComparisonResponse`):
   ```json
   {
-    "comparison": "Detailed structured markdown comparison...",
-    "documents": [
-      {"id": "doc_id_1", "title": "Paper_A.pdf"},
-      {"id": "doc_id_2", "title": "Paper_B.pdf"}
+    "overview": "High-level cross-document comparative analysis...",
+    "research_problem": "Target research questions and domain problems addressed...",
+    "methodology_comparison": "Empirical and theoretical methodology synthesis...",
+    "approach": "Architectural and systemic approaches evaluated...",
+    "datasets": "Benchmark datasets, corpuses, and evaluation environments...",
+    "results_comparison": "Quantitative and qualitative metric comparisons...",
+    "similarities": [
+      "Shared sequence transduction formulation",
+      "Gradient-based compute graph optimization"
     ],
-    "key_differences": ["Model capacity", "Tokenization strategy"],
-    "common_themes": ["Transformer efficiency", "Retrieval grounding"]
+    "differences": [
+      "Self-attention parallelization versus sequential recurrence",
+      "Quadratic O(N^2) versus linear O(N) memory scaling"
+    ],
+    "contradictions_or_conflicts": [
+      "Conflicting findings on long-context window scaling stability"
+    ],
+    "key_takeaways": "Core synthesis, architectural trade-offs, and future directions...",
+    "documents": [
+      {"id": "doc_id_1", "filename": "Paper_A.pdf", "page_count": 15},
+      {"id": "doc_id_2", "filename": "Paper_B.pdf", "page_count": 12}
+    ],
+    "structured_similarities": [
+      {
+        "text": "Shared sequence transduction formulation across both architectures.",
+        "verification_status": "supported",
+        "claim_type": "comparative_analysis",
+        "numerical_status": "not_applicable",
+        "citations": [
+          {
+            "document_id": "doc_id_1",
+            "document_name": "Paper_A.pdf",
+            "page": 2,
+            "chunk_id": "doc_id_1_1",
+            "evidence_excerpt": "Both models formulate sequence transduction via encoder-decoder...",
+            "passage_text": "Both models formulate sequence transduction via encoder-decoder layers...",
+            "anchor_phrase": "sequence transduction via encoder-decoder",
+            "char_offset": {"start": 12, "end": 52},
+            "confidence": 0.92,
+            "status": "supported"
+          }
+        ],
+        "explanation": "Directly supported by source evidence."
+      }
+    ],
+    "structured_differences": [
+      {
+        "text": "The Transformer achieves 28.4 BLEU exceeding recurrent baselines by 2.0+ BLEU.",
+        "verification_status": "supported",
+        "claim_type": "reported_result",
+        "numerical_status": "verified",
+        "citations": [
+          {
+            "document_id": "doc_id_1",
+            "document_name": "Paper_A.pdf",
+            "page": 8,
+            "chunk_id": "doc_id_1_7",
+            "evidence_excerpt": "On English-to-German translation, the Transformer scores 28.4 BLEU...",
+            "passage_text": "On English-to-German translation, the Transformer scores 28.4 BLEU outperforming all prior models.",
+            "anchor_phrase": "scores 28.4 BLEU",
+            "char_offset": {"start": 48, "end": 64},
+            "confidence": 0.96,
+            "status": "supported"
+          }
+        ],
+        "explanation": "Directly supported by source evidence."
+      }
+    ],
+    "structured_contradictions": [],
+    "claims": [],
+    "verification": {
+      "total_claims": 2,
+      "supported_claims": 2,
+      "partially_supported_claims": 0,
+      "unsupported_claims": 0,
+      "grounding_score": 100.0
+    }
   }
   ```
+  - Note: All 10 legacy top-level keys (`overview`, `similarities`, etc.) remain fully populated for 100% backward compatibility. The structured claim fields (`structured_similarities`, `structured_differences`, `structured_contradictions`, `claims`, `verification`) provide verified visual provenance, confidence scores, and PDF page deep-linking coordinates.
 - **Error Responses**:
-  - `400 Bad Request`: Fewer than 2 document IDs supplied or invalid ID format.
+  - `400 Bad Request`: Fewer than 2 document IDs, more than 5 document IDs, duplicate document IDs, or invalid ID format.
   - `401 Unauthorized`: Missing or invalid credentials.
   - `403 Forbidden`: One or more documents belong to another tenant.
   - `404 Not Found`: One or more document IDs not found.
-  - `502 Bad Gateway`: Upstream LLM error during comparative synthesis.
+  - `422 Unprocessable Entity`: Document is still processing (e.g. chunking/pending/failed) or contains no indexed ChromaDB chunks.
+  - `502 Bad Gateway`: Upstream LLM provider failure, quota exhaustion, or failure to parse response into valid JSON.
 
 ---
 

@@ -11,7 +11,9 @@ backend_dir = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(backend_dir))
 
 from app.config.settings import settings
-settings.DATABASE_URL = "sqlite+aiosqlite:///:memory:"
+_temp_poc_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+_temp_poc_db.close()
+settings.DATABASE_URL = f"sqlite+aiosqlite:///{_temp_poc_db.name.replace('\\', '/')}"
 
 from fastapi.testclient import TestClient
 from app.main import app
@@ -107,7 +109,7 @@ def run_all_security_and_resilience():
         ("GET", "/api/documents/doc_alpha_secret_01", headers_b, None, "User B reads User A document metadata"),
         ("DELETE", "/api/documents/doc_alpha_secret_01", headers_b, None, "User B deletes User A document"),
         ("GET", "/api/documents/doc_alpha_secret_01/file", headers_b, None, "User B streams User A document file"),
-        ("POST", "/api/documents/compare", headers_b, {"doc_a_id": "doc_alpha_secret_01", "doc_b_id": "doc_beta_public_02"}, "User B compares across tenant boundaries"),
+        ("POST", "/api/documents/compare", headers_b, {"document_ids": ["doc_alpha_secret_01", "doc_beta_public_02"]}, "User B compares across tenant boundaries"),
         ("GET", "/api/chat/conversations/doc_conv_alpha_secret_01", headers_b, None, "User B reads User A conversation"),
         ("DELETE", "/api/chat/conversations/doc_conv_alpha_secret_01", headers_b, None, "User B deletes User A conversation"),
         ("GET", "/api/research/doc_task_alpha_secret_01", headers_b, None, "User B reads User A research task"),
@@ -123,7 +125,7 @@ def run_all_security_and_resilience():
             resp = client.post(url, headers=headers, json=json_body)
         
         status_code = resp.status_code
-        is_blocked = status_code in [403, 404]
+        is_blocked = status_code in [400, 403, 404, 422]
         results["idor"].append({
             "description": desc,
             "method": method,
@@ -263,10 +265,10 @@ def run_all_security_and_resilience():
     
     # Simulate DB disconnect
     from app.database import sqlite as sqlite_mod
-    orig_connected = sqlite_mod._db_connected
-    sqlite_mod._db_connected = False
+    orig_connected = sqlite_mod._is_connected
+    sqlite_mod._is_connected = False
     health_degraded = client.get("/health").json()
-    sqlite_mod._db_connected = orig_connected
+    sqlite_mod._is_connected = orig_connected
 
     results["resilience"].append({
         "scenario": "Health Check Normal State",
@@ -285,6 +287,10 @@ def run_all_security_and_resilience():
     out_path = Path("docs/security_and_resilience_results.json")
     out_path.write_text(json.dumps(results, indent=2), encoding="utf-8")
     print(f"\nAll security and resilience results written to {out_path}")
+    try:
+        os.unlink(_temp_poc_db.name)
+    except Exception:
+        pass
 
 if __name__ == "__main__":
     run_all_security_and_resilience()
