@@ -20,6 +20,7 @@ yarn-error.log*
 chroma_db/
 uploads/
 *.pdf
+!backend/tests/fixtures/pdfs/*.pdf
 
 # Environment & Secrets (NEVER commit secrets!)
 .env

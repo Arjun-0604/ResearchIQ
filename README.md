@@ -9,9 +9,8 @@
 ![ChromaDB](https://img.shields.io/badge/ChromaDB-Vector_Store-FF6B35)
 ![SQLite](https://img.shields.io/badge/SQLite-WAL_Mode-003B57?logo=sqlite&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose_Verified-2496ED?logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-166%2F168_passing-brightgreen)
-![Playwright](https://img.shields.io/badge/E2E-12%2F12_Playwright-2EAD33?logo=playwright&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-blue)
+![Tests](https://img.shields.io/badge/Tests-277%2F279_passing-brightgreen)
+![Playwright](https://img.shields.io/badge/E2E-29_Playwright_Specs-2EAD33?logo=playwright&logoColor=white)
 
 **An enterprise-grade, agentic document intelligence and autonomous research platform.**<br/>
 Upload Multi-Page PDFs → Hybrid Retrieval (Dense + Lexical) → Cross-Encoder Neural Reranking → Claim-Level Citation Verification → Interactive PDF Text Highlighting (Autonomous Research) → Autonomous Multi-Step LangGraph Research.
@@ -358,7 +357,7 @@ npm run dev
 ResearchIQ enforces rigorous automated testing across unit, integration, benchmark, and browser end-to-end levels:
 
 ```bash
-# 1. Complete backend test suite (168 tests: 166 passed, 2 skipped)
+# 1. Complete backend test suite (279 tests: 277 passed, 2 skipped locally)
 cd backend
 python -m pytest tests -v
 
@@ -378,10 +377,12 @@ python -m pytest tests/test_export_service.py -v
 cd frontend
 npm run build
 
-# 7. Playwright End-to-End browser test suite (12 user journeys - validates UI workflows via mocked API route interception)
+# 7. Playwright End-to-End browser test suite (29 tests across 5 spec files - validates UI workflows via mocked API route interception; executed in CI on Linux)
 cd frontend
 node node_modules/@playwright/test/cli.js test --reporter=list
 ```
+
+> **Local vs. CI Execution:** Backend tests run against an in-memory SQLite database configured in `backend/tests/conftest.py` (which also supplies a test-only `JWT_SECRET` when no local `.env` is present). In GitHub Actions (`.github/workflows/ci.yml`), the backend suite runs on `ubuntu-latest` with explicit CI environment variables, and the 29 Playwright E2E specs run against the Vite dev server on `ubuntu-latest`.
 
 ---
 
@@ -421,7 +422,7 @@ In accordance with transparent engineering principles, the operational boundarie
 - **Fact-Grounded Citation Verification & Visual Provenance:** Implemented automated claim-level citation verification combining bi-encoder semantic cosine similarity, lexical token overlap, and numerical consistency heuristics, paired with interactive in-app PDF page navigation and text-layer highlighting in the Autonomous Research workspace (interactive chat displays static citation badges).
 - **Autonomous Multi-Agent Research Graph:** Built a cyclic LangGraph state machine supporting dynamic query decomposition, conditional routing (internal files vs. external web), parallel evidence synthesis, and Server-Sent Events (SSE) streaming.
 - **Production Containerization & Security:** Deployed hardened multi-container Docker Compose architecture featuring non-root users, NGINX reverse proxy, offline model bind-mounting, sliding-window rate limiting, and cross-tenant vector isolation.
-- **Comprehensive Quality Assurance:** Authored 168 automated backend tests (166 passed, 2 skipped requiring host OCR stack and live OpenRouter credentials respectively) and 12 Playwright browser journeys (validating UI workflows via mocked API route interception), achieving MRR 1.000 and Precision@1 1.000 on a controlled synthetic technical retrieval benchmark consisting of 4 queries and 6 chunks.
+- **Comprehensive Quality Assurance:** Authored 279 automated backend tests (277 passed, 2 skipped locally where host OCR binaries or live OpenRouter credentials are absent) and 29 Playwright browser tests across 5 spec files (validating UI workflows via mocked API route interception), achieving MRR 1.000 and Precision@1 1.000 on a controlled synthetic technical retrieval benchmark consisting of 4 queries and 6 chunks.
 
 > For detailed ATS-formatted variations, one-page resume formats, and impact metrics, see [docs/RESUME_PROJECT_ENTRY.md](docs/RESUME_PROJECT_ENTRY.md).
 
@@ -437,4 +438,4 @@ In accordance with transparent engineering principles, the operational boundarie
 
 ## 📄 License
 
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+No explicit project license has currently been specified for this repository.

@@ -8,6 +8,11 @@ backend_dir = Path(__file__).resolve().parent.parent
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
+# Provide a deterministic, test-only JWT secret before importing settings so
+# fresh clones without a local .env file can run the test suite out of the box.
+if not os.environ.get("JWT_SECRET", "").strip():
+    os.environ["JWT_SECRET"] = "test-only-jwt-secret-key-for-pytest-suite-do-not-use-in-prod-9f4a2c8e"
+
 from app.config.settings import settings
 
 # Configure in-memory SQLite database for all test executions

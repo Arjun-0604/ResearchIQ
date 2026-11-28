@@ -89,7 +89,7 @@ async def test_stage5_rag_retrieval_and_answer_quality():
     q3 = "What recall accuracy was achieved across test queries?"
     ans3 = await rag_chain.ask_question(user_id=user_id, question=q3, document_ids=[doc_id])
     assert any(metric in ans3["answer"] for metric in ["98.7", "98.7%", "500"])
-    assert any(s["page"] == 3 for s in ans2["sources"] or s["page"] == 3 for s in ans3["sources"]), "Expected source citation to reference Page 3"
+    assert any(s["page"] == 3 for s in ans2["sources"]) or any(s["page"] == 3 for s in ans3["sources"]), "Expected source citation to reference Page 3"
 
     # Evaluation Query 4: Irrelevant question (Out of domain)
     q4 = "Who won the 1994 FIFA World Cup in California?"
