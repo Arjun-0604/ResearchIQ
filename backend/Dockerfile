@@ -15,9 +15,12 @@ RUN useradd -m -u 10001 -s /bin/bash appuser && \
     mkdir -p /app/data /app/uploads /app/chroma_db && \
     chown -R appuser:appuser /app
 
-# Copy dependency requirements
+# Copy dependency requirements and install CPU-only PyTorch with explicit build constraint
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir torch==2.15.0+cpu --index-url https://download.pytorch.org/whl/cpu && \
+    echo "torch==2.15.0+cpu" > /tmp/constraints.txt && \
+    pip install --no-cache-dir -c /tmp/constraints.txt -r requirements.txt && \
+    rm -f /tmp/constraints.txt
 
 # Copy backend application source
 COPY . .
