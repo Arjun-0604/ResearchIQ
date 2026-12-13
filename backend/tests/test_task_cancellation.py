@@ -155,3 +155,51 @@ class TestTaskCancellationAndLifecycle(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNotNone(t)
                 self.assertEqual(t.status, "complete")
                 self.assertEqual(t.final_answer, "Autonomous background result")
+
+    async def test_sse_stream_terminates_on_cancelled_state(self):
+        """
+        BUG-03 regression:
+        SSE /events stream must emit 'done' and terminate cleanly when a task is
+        already 'cancelled' or transitions to 'cancelled' mid-stream.
+        """
+        from app.routes.research import get_research_events
+
+        async def mock_slow_research(*args, **kwargs):
+            await asyncio.sleep(5)
+            return {}
+
+        with patch("app.ai.graph.run_research", side_effect=mock_slow_research):
+            task_dict = await research_service.start_research(
+                user_id=self.user1.id,
+                question="SSE cancel stream test",
+                document_ids=[],
+                mode="deep"
+            )
+            task_id = task_dict["id"]
+
+            # 1. Mid-stream cancellation terminates generator
+            response = await get_research_events(task_id, {"id": self.user1.id})
+
+            async def _cancel_soon():
+                await asyncio.sleep(0.15)
+                await research_service.cancel_research_task(task_id, self.user1.id)
+
+            canceller = asyncio.create_task(_cancel_soon())
+            events = []
+            async for chunk in response.body_iterator:
+                events.append(chunk if isinstance(chunk, str) else chunk.decode())
+            await canceller
+
+            joined = "".join(events)
+            self.assertIn("event: done", joined)
+            self.assertIn('"status": "cancelled"', joined)
+
+            # 2. Connecting to an already-cancelled task terminates immediately
+            response_after = await get_research_events(task_id, {"id": self.user1.id})
+            events_after = []
+            async for chunk in response_after.body_iterator:
+                events_after.append(chunk if isinstance(chunk, str) else chunk.decode())
+
+            joined_after = "".join(events_after)
+            self.assertIn("event: done", joined_after)
+            self.assertIn('"status": "cancelled"', joined_after)

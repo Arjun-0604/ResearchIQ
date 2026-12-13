@@ -1,4 +1,11 @@
-from fastapi import APIRouter, Depends
+from datetime import datetime, timedelta, timezone
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
+from sqlalchemy import delete
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from app.config.settings import settings
+from app.database.models import RevokedToken
+from app.database.sqlite import session_scope
 from app.schemas.auth import (
     RegisterRequest,
     LoginRequest,
@@ -12,7 +19,8 @@ from app.services.auth_service import (
     update_profile, change_password, delete_account,
     get_or_create_user_settings, update_user_settings
 )
-from app.utils.dependencies import get_current_user
+from app.utils.dependencies import get_current_user, security_scheme
+from app.utils.security import decode_token, get_token_jti
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -29,7 +37,31 @@ async def me(user: dict = Depends(get_current_user)):
     return await get_profile(user)
 
 @router.post("/logout")
-async def logout():
+async def logout(credentials: HTTPAuthorizationCredentials | None = Depends(security_scheme)):
+    if credentials and getattr(credentials, "scheme", "").lower() == "bearer" and credentials.credentials:
+        token = credentials.credentials
+        try:
+            payload = decode_token(token)
+        except HTTPException:
+            return {"message": "Logged out"}
+
+        token_jti = get_token_jti(token, payload)
+        exp_ts = payload.get("exp")
+        if isinstance(exp_ts, (int, float)):
+            expires_at = datetime.fromtimestamp(exp_ts, tz=timezone.utc)
+        else:
+            expires_at = datetime.now(timezone.utc) + timedelta(hours=settings.JWT_EXPIRATION_HOURS)
+
+        now = datetime.now(timezone.utc)
+        async with session_scope() as session:
+            await session.execute(delete(RevokedToken).where(RevokedToken.expires_at < now))
+            stmt = sqlite_insert(RevokedToken).values(
+                jti=token_jti,
+                expires_at=expires_at,
+                revoked_at=now,
+            ).on_conflict_do_nothing(index_elements=["jti"])
+            await session.execute(stmt)
+
     return {"message": "Logged out"}
 
 @router.put("/profile")

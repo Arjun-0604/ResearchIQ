@@ -138,6 +138,20 @@ class TestCitationVerifier(unittest.TestCase):
         self.assertIsNone(claim["passage_text"])
 
 
+class TestVerificationScoreScaleConsistency(unittest.IsolatedAsyncioTestCase):
+    async def test_relevance_gate_refusal_uses_0_to_100_scale(self):
+        from unittest.mock import AsyncMock, patch
+        from app.ai.rag_chain import ask_question
+
+        with patch("app.ai.rag_chain.async_search", new=AsyncMock(return_value=[])):
+            res = await ask_question(user_id="user_1", question="Unanswerable question")
+
+        verification = res["verification"]
+        self.assertTrue(verification["verified"])
+        self.assertTrue(verification["refusal"])
+        self.assertEqual(verification["verification_score"], 100.0)
+
+
 if __name__ == "__main__":
     unittest.main()
 

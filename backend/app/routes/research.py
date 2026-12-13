@@ -72,7 +72,7 @@ async def get_research_events(research_id: str, user: dict = Depends(get_current
         }
         yield f"event: progress\ndata: {json.dumps(initial_event)}\n\n"
 
-        if task.get("status") in ("complete", "failed"):
+        if task.get("status") in ("complete", "failed", "cancelled"):
             yield f"event: done\ndata: {json.dumps({'status': task.get('status')})}\n\n"
             return
 
@@ -82,7 +82,7 @@ async def get_research_events(research_id: str, user: dict = Depends(get_current
                 try:
                     event_data = await asyncio.wait_for(queue.get(), timeout=30.0)
                     yield f"event: progress\ndata: {json.dumps(event_data)}\n\n"
-                    if event_data.get("status") in ("complete", "failed"):
+                    if event_data.get("status") in ("complete", "failed", "cancelled"):
                         yield f"event: done\ndata: {json.dumps({'status': event_data.get('status')})}\n\n"
                         break
                 except asyncio.TimeoutError:

@@ -52,7 +52,7 @@ async def ask_question(
             "sources": [],
             "verification": {
                 "verified": True,
-                "verification_score": 1.0,
+                "verification_score": 100.0,
                 "total_claims": 0,
                 "supported_claims": 0,
                 "partially_supported_claims": 0,
