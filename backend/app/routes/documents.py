@@ -1,3 +1,4 @@
+import logging
 from fastapi import APIRouter, Depends, UploadFile, File, Query, HTTPException, Request, status
 from sqlalchemy import select
 
@@ -13,6 +14,7 @@ from app.database.models import Document, UsageTelemetry
 from app.config.settings import settings
 from app.utils.validation import validate_id, validate_object_id
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
 
@@ -75,8 +77,9 @@ async def summarize(document_id: str, user: dict = Depends(get_current_user)):
         )
     except DocumentSummaryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to generate summary: {str(exc)}")
+    except Exception:
+        logger.exception("Failed to generate summary for document %s", doc_id_clean)
+        raise HTTPException(status_code=500, detail="Failed to generate summary. Please try again later.")
 
     async with session_scope() as session:
         result = await session.execute(select(Document).where(Document.id == doc_id_clean))
@@ -187,5 +190,6 @@ async def compare(request: CompareRequest, user: dict = Depends(get_current_user
         raise
     except LLMError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to compare documents: {str(exc)}")
+    except Exception:
+        logger.exception("Failed to compare documents")
+        raise HTTPException(status_code=500, detail="Failed to compare documents. Please try again later.")

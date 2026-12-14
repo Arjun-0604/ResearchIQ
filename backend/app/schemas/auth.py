@@ -3,6 +3,7 @@ from typing import Optional
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 ALLOWED_MODELS = (
+    "openrouter/free",
     "openai/gpt-4o-mini",
     "anthropic/claude-3.5-haiku",
     "meta-llama/llama-3.3-70b-instruct",

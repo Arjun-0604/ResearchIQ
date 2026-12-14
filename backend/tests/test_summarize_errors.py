@@ -121,6 +121,22 @@ class TestSummarizeErrorHandling(unittest.TestCase):
 
         run_coro(_test())
 
+    @patch("app.routes.documents.rag_chain.summarize_document", side_effect=RuntimeError("secret_db_path=/var/lib/secret.db"))
+    @patch("app.routes.documents.get_user_llm_preferences", return_value={"model": "openrouter/free", "temperature": 0.2})
+    @patch("app.routes.documents.document_service.get_document", return_value={"id": "doc_123"})
+    def test_summarize_route_does_not_leak_raw_exception(self, _mock_get_doc, _mock_prefs, _mock_sum):
+        from fastapi import HTTPException
+        from app.routes.documents import summarize
+
+        async def _test():
+            with self.assertRaises(HTTPException) as ctx:
+                await summarize("a" * 32, {"id": "u1"})
+            self.assertEqual(ctx.exception.status_code, 500)
+            self.assertNotIn("secret_db_path", ctx.exception.detail)
+            self.assertEqual(ctx.exception.detail, "Failed to generate summary. Please try again later.")
+
+        run_coro(_test())
+
 
 if __name__ == "__main__":
     unittest.main()

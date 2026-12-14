@@ -10,7 +10,7 @@ services:
       - DATABASE_URL=sqlite+aiosqlite:////app/data/researchiq.db
       - "JWT_SECRET=${JWT_SECRET:?Error: JWT_SECRET environment variable is required}"
       - "LLM_API_KEY=${LLM_API_KEY:?Error: LLM_API_KEY environment variable is required}"
-      - LLM_MODEL=${LLM_MODEL:-meta-llama/llama-3.3-70b-instruct:free}
+      - LLM_MODEL=${LLM_MODEL:-openrouter/free}
       - LLM_BASE_URL=${LLM_BASE_URL:-https://openrouter.ai/api/v1}
       - CHROMA_PERSIST_DIRECTORY=/app/chroma_db
       - UPLOAD_DIRECTORY=/app/uploads

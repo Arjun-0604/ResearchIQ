@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRATION_HOURS: int = 24
     LLM_API_KEY: str = ""
-    LLM_MODEL: str = "openai/gpt-4o-mini"
+    LLM_MODEL: str = "openrouter/free"
     LLM_BASE_URL: str = "https://openrouter.ai/api/v1"
     CHROMA_PERSIST_DIRECTORY: str = "./chroma_db"
     UPLOAD_DIRECTORY: str = "./uploads"

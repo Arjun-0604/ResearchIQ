@@ -38,7 +38,7 @@ export const Settings = () => {
 
   // AI Preferences state (persisted via UserSettings API)
   const [temperature, setTemperature] = useState(0.2)
-  const [model, setModel] = useState('openai/gpt-4o-mini')
+  const [model, setModel] = useState('openrouter/free')
   const [loadingSettings, setLoadingSettings] = useState(false)
   const [savingSettings, setSavingSettings] = useState(false)
 
@@ -298,6 +298,7 @@ export const Settings = () => {
               disabled={loadingSettings || savingSettings}
               className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
             >
+              <option value="openrouter/free">OpenRouter Free Router (Free Tier)</option>
               <option value="openai/gpt-4o-mini">OpenAI GPT-4o Mini (via OpenRouter)</option>
               <option value="anthropic/claude-3.5-haiku">Anthropic Claude 3.5 Haiku</option>
               <option value="meta-llama/llama-3.3-70b-instruct">Meta LLaMA 3.3 70B</option>

@@ -52,7 +52,7 @@ async def test_registration_creates_default_user_settings():
             res = await session.execute(select(UserSettings).where(UserSettings.user_id == user_id))
             settings_row = res.scalars().first()
             assert settings_row is not None
-            assert settings_row.default_model == "openai/gpt-4o-mini"
+            assert settings_row.default_model == "openrouter/free"
             assert settings_row.default_temperature == 0.2
             assert settings_row.created_at is not None
             assert settings_row.updated_at is not None
@@ -66,7 +66,7 @@ async def test_registration_creates_default_user_settings():
         get_res = await client.get("/api/auth/settings", headers=headers)
         assert get_res.status_code == 200
         settings_data = get_res.json()
-        assert settings_data["default_model"] == "openai/gpt-4o-mini"
+        assert settings_data["default_model"] == "openrouter/free"
         assert settings_data["default_temperature"] == 0.2
         assert settings_data["user_id"] == user_id
 
@@ -90,7 +90,7 @@ async def test_legacy_user_savepoint_fallback():
 
     # Calling get_user_llm_preferences should return defaults and insert row
     prefs = await get_user_llm_preferences(user_id)
-    assert prefs["model"] == "openai/gpt-4o-mini"
+    assert prefs["model"] == "openrouter/free"
     assert prefs["temperature"] == 0.2
 
     # Verify row was created
@@ -98,7 +98,7 @@ async def test_legacy_user_savepoint_fallback():
         res = await session.execute(select(UserSettings).where(UserSettings.user_id == user_id))
         row = res.scalars().first()
         assert row is not None
-        assert row.default_model == "openai/gpt-4o-mini"
+        assert row.default_model == "openrouter/free"
         assert row.default_temperature == 0.2
 
 
@@ -120,7 +120,7 @@ async def test_concurrent_settings_retrieval_idempotency():
 
     # First call creates the row
     first = await get_or_create_user_settings(user_id)
-    assert first["default_model"] == "openai/gpt-4o-mini"
+    assert first["default_model"] == "openrouter/free"
     assert first["default_temperature"] == 0.2
 
     # Subsequent calls retrieve the existing row (idempotency)
@@ -239,7 +239,7 @@ async def test_user_settings_isolation():
 
         # User B's settings remain default
         res_b = await client.get("/api/auth/settings", headers=headers_b)
-        assert res_b.json()["default_model"] == "openai/gpt-4o-mini"
+        assert res_b.json()["default_model"] == "openrouter/free"
         assert res_b.json()["default_temperature"] == 0.2
 
         # User B updates settings
@@ -505,7 +505,7 @@ async def test_new_task_uses_updated_settings():
             res1 = await client.post("/api/research/", headers=headers, json={"question": "Task 1", "document_ids": []})
             assert res1.status_code == 200
             t1_id = res1.json()["id"]
-            assert res1.json()["model"] == "openai/gpt-4o-mini"
+            assert res1.json()["model"] == "openrouter/free"
             assert res1.json()["temperature"] == 0.2
 
         # Update settings to Claude 3.5 Haiku / 0.9
@@ -526,7 +526,7 @@ async def test_new_task_uses_updated_settings():
         async with session_scope() as session:
             t1 = (await session.execute(select(ResearchTask).where(ResearchTask.id == t1_id))).scalars().first()
             t2 = (await session.execute(select(ResearchTask).where(ResearchTask.id == t2_id))).scalars().first()
-            assert t1.model == "openai/gpt-4o-mini"
+            assert t1.model == "openrouter/free"
             assert t1.temperature == 0.2
             assert t2.model == "anthropic/claude-3.5-haiku"
             assert t2.temperature == 0.9
@@ -580,7 +580,7 @@ async def test_legacy_task_compatibility():
 
         mock_run_research.assert_called_once()
         # Fallback resolves from default user preferences
-        assert mock_run_research.call_args.kwargs["model"] == "openai/gpt-4o-mini"
+        assert mock_run_research.call_args.kwargs["model"] == "openrouter/free"
         assert mock_run_research.call_args.kwargs["temperature"] == 0.2
 
 

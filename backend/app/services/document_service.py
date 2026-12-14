@@ -108,6 +108,11 @@ def _extract_text_with_ocr_fallback(file_path: str) -> tuple[list[LCDocument], b
     return pages, False
 
 
+def _write_file_bytes(file_path: str, content: bytes) -> None:
+    with open(file_path, "wb") as f:
+        f.write(content)
+
+
 async def upload_document(file: UploadFile, user: dict) -> dict:
     raw_filename = file.filename or ""
     clean_filename = os.path.basename(raw_filename.replace("\\", "/"))
@@ -129,8 +134,7 @@ async def upload_document(file: UploadFile, user: dict) -> dict:
     canonical_upload_dir.mkdir(parents=True, exist_ok=True)
     file_path = str((canonical_upload_dir / unique_filename).resolve())
 
-    with open(file_path, "wb") as f:
-        f.write(content)
+    await asyncio.to_thread(_write_file_bytes, file_path, content)
 
     user_id_str = str(validate_id(user.get("id") or user.get("_id"), "user ID"))
     now = datetime.now(timezone.utc)
@@ -376,7 +380,7 @@ async def _stream_file_chunked(file_path: str, start: int, length: int, chunk_si
     Guarantees the file descriptor is closed in a finally block.
     """
     bytes_remaining = length
-    f = open(file_path, "rb")
+    f = await asyncio.to_thread(open, file_path, "rb")
     try:
         if start > 0:
             await asyncio.to_thread(f.seek, start)
@@ -388,7 +392,7 @@ async def _stream_file_chunked(file_path: str, start: int, length: int, chunk_si
             bytes_remaining -= len(chunk)
             yield chunk
     finally:
-        f.close()
+        await asyncio.to_thread(f.close)
 
 
 async def stream_document_file(document_id: str, user_id: str, range_header: str | None = None):

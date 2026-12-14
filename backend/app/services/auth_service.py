@@ -42,8 +42,7 @@ async def register_user(data: RegisterRequest) -> dict:
         await session.flush()
 
         # Atomically create default settings for new user in the same transaction
-        from app.schemas.auth import ALLOWED_MODELS
-        initial_model = settings.LLM_MODEL if settings.LLM_MODEL in ALLOWED_MODELS else "openai/gpt-4o-mini"
+        initial_model = _get_default_model()
         user_settings = UserSettings(
             user_id=user.id,
             default_model=initial_model,
@@ -154,8 +153,7 @@ async def get_or_create_user_settings(user_id: str) -> dict:
 
         # 2. Savepoint-isolated creation path for legacy users
         from sqlalchemy.exc import IntegrityError
-        from app.schemas.auth import ALLOWED_MODELS
-        initial_model = settings.LLM_MODEL if settings.LLM_MODEL in ALLOWED_MODELS else "openai/gpt-4o-mini"
+        initial_model = _get_default_model()
         try:
             async with session.begin_nested():
                 new_settings = UserSettings(
@@ -186,8 +184,7 @@ async def get_or_create_user_settings(user_id: str) -> dict:
 
 async def update_user_settings(user_id: str, data: UserSettingsUpdateRequest) -> dict:
     clean_user_id = str(validate_id(user_id, "user ID"))
-    from app.schemas.auth import ALLOWED_MODELS
-    initial_model = settings.LLM_MODEL if settings.LLM_MODEL in ALLOWED_MODELS else "openai/gpt-4o-mini"
+    initial_model = _get_default_model()
     async with session_scope() as session:
         result = await session.execute(select(UserSettings).where(UserSettings.user_id == clean_user_id))
         settings_row = result.scalars().first()
@@ -222,9 +219,13 @@ async def get_user_llm_preferences(user_id: str) -> dict:
     except Exception as exc:
         logger.warning(f"Failed to lookup LLM preferences for user {user_id}: {exc}")
 
-    from app.schemas.auth import ALLOWED_MODELS
-    initial_model = settings.LLM_MODEL if settings.LLM_MODEL in ALLOWED_MODELS else "openai/gpt-4o-mini"
     return {
-        "model": initial_model,
+        "model": _get_default_model(),
         "temperature": 0.2,
     }
+
+
+def _get_default_model() -> str:
+    """Return configured LLM_MODEL if allowed, otherwise default to free-tier router."""
+    from app.schemas.auth import ALLOWED_MODELS
+    return settings.LLM_MODEL if settings.LLM_MODEL in ALLOWED_MODELS else "openrouter/free"

@@ -1,5 +1,6 @@
 import json
 import asyncio
+import logging
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from starlette.responses import StreamingResponse
@@ -21,6 +22,7 @@ from app.services.auth_service import get_user_llm_preferences
 from app.utils.validation import validate_id, validate_object_id
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 
@@ -81,8 +83,9 @@ async def chat(request: ChatRequest, user: dict = Depends(get_current_user)):
         )
     except LLMError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to generate answer: {str(exc)}")
+    except Exception:
+        logger.exception("Failed to generate chat answer")
+        raise HTTPException(status_code=500, detail="Failed to generate answer. Please try again later.")
 
     answer = answer_data.get("answer", "")
     sources = answer_data.get("sources", [])
